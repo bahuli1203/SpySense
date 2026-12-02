@@ -4,33 +4,32 @@ import 'package:flutter/material.dart';
 class SpySenseColors {
   SpySenseColors._();
 
-  static const Color navyDeep = Color(0xFF060913);
-  static const Color navySurface = Color(0xFF0C1224);
-  static const Color cardDark = Color(0xFF111A33);
-  static const Color cardElevated = Color(0xFF172342);
-  static const Color borderSubtle = Color(0xFF22335C);
+  static const Color navyDeep = Color(0xFF0B0D11);
+  static const Color navySurface = Color(0xFF12151C);
+  static const Color cardDark = Color(0xFF161A23);
+  static const Color cardElevated = Color(0xFF1E232F);
+  static const Color borderSubtle = Color(0xFF262C3A);
 
-  static const Color electricBlue = Color(0xFF2979FF);
-  static const Color cyanHighlight = Color(0xFF00E5FF);
-  static const Color violetAccent = Color(0xFF7C3AED);
-  static const Color violetSoft = Color(0xFFA78BFA);
+  static const Color electricBlue = Color(0xFFF3F4F6);
+  static const Color cyanHighlight = Color(0xFF10B981);
+  static const Color violetAccent = Color(0xFF9CA3AF);
+  static const Color violetSoft = Color(0xFFCBD5E1);
 
-  static const Color textPrimary = Color(0xFFF1F5F9);
-  static const Color textSecondary = Color(0xFF94A3B8);
-  static const Color textMuted = Color(0xFF64748B);
+  static const Color textPrimary = Color(0xFFF8FAFC);
+  static const Color textSecondary = Color(0xFF9CA3AF);
+  static const Color textMuted = Color(0xFF6B7280);
 
   static const Color statusSuccess = Color(0xFF10B981);
   static const Color statusWarning = Color(0xFFF59E0B);
   static const Color statusAttention = Color(0xFFEF4444);
-  static const Color statusNeutral = Color(0xFF38BDF8);
+  static const Color statusNeutral = Color(0xFF94A3B8);
 
   static const LinearGradient heroGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: [
-      Color(0xFF16244D),
-      Color(0xFF1D1B4B),
-      Color(0xFF0F294A),
+      Color(0xFF181C26),
+      Color(0xFF141821),
     ],
   );
 
@@ -38,9 +37,8 @@ class SpySenseColors {
     begin: Alignment.centerLeft,
     end: Alignment.centerRight,
     colors: [
-      electricBlue,
-      cyanHighlight,
-      violetAccent,
+      Color(0xFFF8FAFC),
+      Color(0xFFD1D5DB),
     ],
   );
 }
@@ -53,17 +51,17 @@ class SpySenseTheme {
     const colorScheme = ColorScheme(
       brightness: Brightness.dark,
       primary: SpySenseColors.electricBlue,
-      onPrimary: Colors.white,
-      primaryContainer: Color(0xFF132F66),
-      onPrimaryContainer: Color(0xFFD8E6FF),
+      onPrimary: Color(0xFF0B0D11),
+      primaryContainer: Color(0xFF222736),
+      onPrimaryContainer: Color(0xFFF3F4F6),
       secondary: SpySenseColors.cyanHighlight,
-      onSecondary: Color(0xFF002026),
-      secondaryContainer: Color(0xFF0D3648),
-      onSecondaryContainer: Color(0xFFBDF7FF),
+      onSecondary: Color(0xFF052E16),
+      secondaryContainer: Color(0xFF132A22),
+      onSecondaryContainer: Color(0xFFD1FAE5),
       tertiary: SpySenseColors.violetAccent,
-      onTertiary: Colors.white,
-      tertiaryContainer: Color(0xFF2B1C57),
-      onTertiaryContainer: Color(0xFFE9DDFF),
+      onTertiary: Color(0xFF0B0D11),
+      tertiaryContainer: Color(0xFF1F2430),
+      onTertiaryContainer: Color(0xFFE5E7EB),
       error: SpySenseColors.statusAttention,
       onError: Colors.white,
       surface: SpySenseColors.navySurface,
@@ -71,12 +69,12 @@ class SpySenseTheme {
       surfaceContainerHighest: SpySenseColors.cardElevated,
       onSurfaceVariant: SpySenseColors.textSecondary,
       outline: SpySenseColors.borderSubtle,
-      outlineVariant: Color(0xFF1A284C),
+      outlineVariant: Color(0xFF1E232E),
       shadow: Colors.black,
       scrim: Colors.black87,
       inverseSurface: SpySenseColors.textPrimary,
       onInverseSurface: SpySenseColors.navyDeep,
-      inversePrimary: SpySenseColors.electricBlue,
+      inversePrimary: SpySenseColors.navyDeep,
     );
 
     final base = ThemeData(
@@ -106,24 +104,24 @@ class SpySenseTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: SpySenseColors.electricBlue,
-          foregroundColor: Colors.white,
+          foregroundColor: const Color(0xFF0B0D11),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(12),
           ),
           textStyle: const TextStyle(
             fontWeight: FontWeight.w600,
-            letterSpacing: 0.2,
+            letterSpacing: 0.1,
           ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: SpySenseColors.cyanHighlight,
+          foregroundColor: SpySenseColors.textPrimary,
           side: const BorderSide(color: SpySenseColors.borderSubtle),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(12),
           ),
         ),
       ),

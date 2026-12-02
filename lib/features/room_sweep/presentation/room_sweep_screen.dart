@@ -1,12 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 import 'package:spy_sense/app/theme/spy_sense_theme.dart';
+import 'package:spy_sense/core/database/spy_sense_database.dart';
 import 'package:spy_sense/core/ml/reflection_model_types.dart';
 import 'package:spy_sense/core/providers/app_providers.dart';
 import 'package:spy_sense/features/optical/data/optical_feature_extractor.dart';
@@ -16,7 +21,9 @@ import 'package:spy_sense/shared/widgets/cyber_card.dart';
 /// Automatic live-camera + motion-tracked room sweep that normalizes frames,
 /// compensates for screen/torch glare, and scores every place in the room.
 class RoomSweepScreen extends ConsumerStatefulWidget {
-  const RoomSweepScreen({super.key});
+  const RoomSweepScreen({super.key, this.sessionId});
+
+  final String? sessionId;
 
   @override
   ConsumerState<RoomSweepScreen> createState() => _RoomSweepScreenState();
@@ -48,6 +55,8 @@ class _RoomSweepScreenState extends ConsumerState<RoomSweepScreen> {
   bool _screenGlareWarning = false;
   String _liveLightingLabel = 'Good';
   OpticalCandidateResult? _latestLiveHit;
+  final Map<int, OpticalCandidateResult> _bestResultBySector = {};
+  bool _savingAndClosing = false;
 
   @override
   void initState() {
@@ -203,6 +212,7 @@ class _RoomSweepScreenState extends ConsumerState<RoomSweepScreen> {
           _screenGlareWarning = false;
         } else {
           _tracker.recordDetectionInCurrentSector(result);
+          _recordBestCandidateForSector(_tracker.currentSectorIndex, result);
           _latestLiveHit = result;
           _screenGlareWarning = result.quality.screenGlareDetected;
           _liveLightingLabel = result.quality.lightingLabel;
@@ -269,6 +279,7 @@ class _RoomSweepScreenState extends ConsumerState<RoomSweepScreen> {
         } else {
           for (final r in results) {
             _tracker.recordDetectionInCurrentSector(r);
+            _recordBestCandidateForSector(_tracker.currentSectorIndex, r);
           }
           _latestLiveHit = results.first;
           _screenGlareWarning = results.first.quality.screenGlareDetected;
@@ -292,6 +303,88 @@ class _RoomSweepScreenState extends ConsumerState<RoomSweepScreen> {
       }
     } finally {
       if (mounted) setState(() => _capturingCloser = false);
+    }
+  }
+
+  void _recordBestCandidateForSector(int sectorIdx, OpticalCandidateResult hit) {
+    final newCamProb =
+        hit.prediction?.classScores[ReflectionClass.cameraLens.rawLabel] ?? 0.0;
+    final existing = _bestResultBySector[sectorIdx];
+    final oldCamProb =
+        existing?.prediction?.classScores[ReflectionClass.cameraLens.rawLabel] ??
+            -1.0;
+    if (newCamProb >= oldCamProb) {
+      _bestResultBySector[sectorIdx] = hit;
+    }
+  }
+
+  Future<void> _finishAndSave() async {
+    if (_savingAndClosing) return;
+    setState(() => _savingAndClosing = true);
+    try {
+      final sessionId = widget.sessionId;
+      if (sessionId != null && _bestResultBySector.isNotEmpty) {
+        final sorted = _bestResultBySector.values.toList()
+          ..sort((a, b) {
+            final pa = a.prediction?.classScores[ReflectionClass.cameraLens.rawLabel] ?? 0.0;
+            final pb = b.prediction?.classScores[ReflectionClass.cameraLens.rawLabel] ?? 0.0;
+            return pb.compareTo(pa);
+          });
+        final topTwo = sorted.take(2).toList();
+        final db = ref.read(databaseProvider);
+
+        Directory? cropDir;
+        try {
+          final appDir = await getApplicationDocumentsDirectory();
+          cropDir = Directory(p.join(appDir.path, 'optical_crops'));
+          if (!cropDir.existsSync()) {
+            cropDir.createSync(recursive: true);
+          }
+        } catch (_) {
+          cropDir = null;
+        }
+
+        for (final item in topTwo) {
+          String? cropPath;
+          if (cropDir != null && item.cropPngBytes.isNotEmpty) {
+            cropPath = p.join(cropDir.path, '${item.candidateId}.png');
+            await File(cropPath).writeAsBytes(item.cropPngBytes);
+          }
+          await db.insertOpticalObservation(
+            OpticalObservationRecord(
+              id: item.candidateId,
+              sessionId: sessionId,
+              capturedAt: item.capturedAt,
+              angleLabel: item.angleLabel,
+              torchUsed: item.torchUsed,
+              qualityScore: item.quality.qualityScore,
+              brightnessDiff: item.features.brightnessDiff ?? 0.0,
+              glintArea: item.features.glintArea ?? 0.0,
+              glintCircularity: item.features.glintCircularity ?? 0.0,
+              glintAspectRatio: item.features.glintAspectRatio ?? 1.0,
+              glintIntensity: item.features.glintIntensity ?? 0.0,
+              persistence: item.features.persistence ?? 0.0,
+              angleConsistency: item.features.angleConsistency ?? 0.0,
+              motionMagnitude: item.features.motionMagnitude ?? 0.0,
+              predictedClass: item.prediction?.predictedClass.rawLabel,
+              topScore: item.prediction?.topScore,
+              classScoresJson: jsonEncode(
+                item.prediction?.classScores ?? const <String, double>{},
+              ),
+              imputedFeaturesJson: jsonEncode(
+                item.prediction?.imputedFeatures ?? const <String>[],
+              ),
+              cropImagePath: cropPath,
+              cameraOrientation: item.cameraOrientation,
+            ),
+          );
+        }
+      }
+      if (mounted) {
+        Navigator.of(context).pop(_tracker.coveragePercent);
+      }
+    } finally {
+      if (mounted) setState(() => _savingAndClosing = false);
     }
   }
 
@@ -334,12 +427,18 @@ class _RoomSweepScreenState extends ConsumerState<RoomSweepScreen> {
             onPressed: () {
               setState(() {
                 _tracker.reset();
+                _bestResultBySector.clear();
                 _latestLiveHit = null;
                 _screenGlareWarning = false;
               });
             },
             icon: const Icon(Icons.restart_alt_rounded),
           ),
+          if (widget.sessionId != null)
+            TextButton(
+              onPressed: _savingAndClosing ? null : _finishAndSave,
+              child: Text(_savingAndClosing ? 'Saving...' : 'Done'),
+            ),
         ],
       ),
       body: SafeArea(
@@ -651,6 +750,21 @@ class _RoomSweepScreenState extends ConsumerState<RoomSweepScreen> {
               ),
             ],
           ),
+          if (widget.sessionId != null) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _savingAndClosing ? null : _finishAndSave,
+                icon: const Icon(Icons.check_rounded, size: 18),
+                label: Text(
+                  _savingAndClosing
+                      ? 'Saving...'
+                      : 'Done — Save & Go to Next Step',
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

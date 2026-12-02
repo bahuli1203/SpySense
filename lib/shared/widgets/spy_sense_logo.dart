@@ -48,27 +48,19 @@ class _SpySenseLogoPainter extends CustomPainter {
       final glowPaint = Paint()
         ..shader = RadialGradient(
           colors: [
-            SpySenseColors.cyanHighlight.withValues(alpha: 0.24),
-            SpySenseColors.violetAccent.withValues(alpha: 0.10),
+            SpySenseColors.cyanHighlight.withValues(alpha: 0.14),
             Colors.transparent,
           ],
         ).createShader(Rect.fromCircle(center: center, radius: size.width * 0.55));
       canvas.drawCircle(center, size.width * 0.55, glowPaint);
     }
 
-    // Outer animated telemetry ring
+    // Outer animated ring
     final pulseRadius = radius * (0.86 + 0.14 * pulseValue);
     final outerRing = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = size.width * 0.025
-      ..shader = const SweepGradient(
-        colors: [
-          SpySenseColors.electricBlue,
-          SpySenseColors.cyanHighlight,
-          SpySenseColors.violetAccent,
-          SpySenseColors.electricBlue,
-        ],
-      ).createShader(Rect.fromCircle(center: center, radius: pulseRadius));
+      ..color = SpySenseColors.cyanHighlight.withValues(alpha: 0.7);
     canvas.drawCircle(center, pulseRadius, outerRing);
 
     // Shield polygon inside the radar ring

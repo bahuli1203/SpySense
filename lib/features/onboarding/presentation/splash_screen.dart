@@ -65,17 +65,7 @@ class _SplashScreenState extends State<SplashScreen>
 
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment(0, -0.25),
-            radius: 1.15,
-            colors: [
-              Color(0xFF13224A),
-              SpySenseColors.navySurface,
-              SpySenseColors.navyDeep,
-            ],
-          ),
-        ),
+        color: SpySenseColors.navyDeep,
         child: SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
