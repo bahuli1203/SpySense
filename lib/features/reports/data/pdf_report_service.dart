@@ -25,14 +25,26 @@ class PdfReportService {
     final doc = pw.Document();
     final modules = _decodeStringList(session.modulesExecutedJson);
     final wifiObs = devices.where((d) => d.sourceType == 'wifi').toList();
+    final wifiDevices = devices
+        .where(
+          (d) =>
+              d.sourceType == 'wifi_device' ||
+              d.sourceType == 'mdns' ||
+              d.sourceType == 'ssdp',
+        )
+        .toList();
     final bleObs = devices.where((d) => d.sourceType == 'ble').toList();
 
     final unfamiliarWifi = wifiObs.where((w) => !w.isKnown).toList();
+    final videoWifiDevices = wifiDevices
+        .where((d) => d.securityOrCategory.toLowerCase().contains('video'))
+        .toList();
     final possibleTrackers = bleObs
         .where(
           (b) =>
               !b.isKnown &&
-              b.securityOrCategory.toLowerCase().contains('tracker'),
+              (b.securityOrCategory.toLowerCase().contains('tracker') ||
+                  b.securityOrCategory.toLowerCase().contains('camera')),
         )
         .toList();
 
@@ -169,8 +181,22 @@ class PdfReportService {
           ),
           pw.Bullet(
             text:
-                'Bluetooth gadgets nearby: ${bleObs.length} total (${possibleTrackers.length} possible tracker)',
+                'Devices connected on your Wi-Fi: ${wifiDevices.length} found (${videoWifiDevices.length} with video/camera streaming cues)',
           ),
+          pw.Bullet(
+            text:
+                'Bluetooth gadgets nearby: ${bleObs.length} total (${possibleTrackers.length} tracker or camera-like)',
+          ),
+          if (wifiDevices.isNotEmpty) ...[
+            pw.SizedBox(height: 12),
+            pw.Text(
+              'Devices Connected to Your Wi-Fi',
+              style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+            ),
+            pw.SizedBox(height: 4),
+            for (final wd in wifiDevices.take(8))
+              pw.Bullet(text: '${wd.displayName} - ${wd.securityOrCategory}'),
+          ],
           if (unfamiliarWifi.isNotEmpty) ...[
             pw.SizedBox(height: 12),
             pw.Text(
@@ -181,16 +207,28 @@ class PdfReportService {
             for (final w in unfamiliarWifi.take(6))
               pw.Bullet(text: w.displayName),
           ],
-          if (possibleTrackers.isNotEmpty) ...[
+          if (bleObs.isNotEmpty) ...[
             pw.SizedBox(height: 12),
             pw.Text(
-              'Possible Bluetooth Trackers Nearby',
+              'Nearby Bluetooth Gadgets',
               style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
             ),
             pw.SizedBox(height: 4),
-            for (final b in possibleTrackers.take(6))
-              pw.Bullet(text: b.displayName),
+            for (final b in bleObs.take(8))
+              pw.Bullet(
+                text: '${b.displayName} - ${b.securityOrCategory}${b.isKnown ? " (Trusted)" : ""}',
+              ),
           ],
+          pw.SizedBox(height: 12),
+          pw.Text(
+            'About Recording & Video Data',
+            style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 4),
+          pw.Text(
+            'SpySense checks whether devices on your Wi-Fi advertise video-streaming services or camera ports, and whether nearby Bluetooth gadgets advertise audio, camera, or tracker features. Because Android cannot read or decrypt another device\'s private wireless traffic, SpySense cannot confirm whether a device is actively recording.',
+            style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey800),
+          ),
           pw.SizedBox(height: 16),
           pw.Container(
             padding: const pw.EdgeInsets.all(10),

@@ -95,6 +95,7 @@ class _WifiScreenState extends ConsumerState<WifiScreen> {
     final knownIds = await _loadKnownIdentifiers();
     final services = await _service.discoverAuthorisedLocalServices(
       knownIdentifiers: knownIds,
+      localIpv4: _connected?.ipv4,
     );
     await _persistLocalServices(services);
     if (!mounted) return;
@@ -164,11 +165,11 @@ class _WifiScreenState extends ConsumerState<WifiScreen> {
         DeviceObservationRecord(
           id: 'svc_${sessionId}_${s.identifier.hashCode}',
           sessionId: sessionId,
-          sourceType: s.protocol.toLowerCase(),
+          sourceType: 'wifi_device',
           identifier: s.identifier,
           displayName: s.displayName,
-          securityOrCategory: s.protocol,
-          rawMetadataJson: jsonEncode({'detail': s.detail}),
+          securityOrCategory: s.activityHint,
+          rawMetadataJson: jsonEncode({'detail': s.detail, 'protocol': s.protocol}),
           isKnown: s.isKnown,
           observedAt: DateTime.now(),
         ),
@@ -386,12 +387,37 @@ class _WifiScreenState extends ConsumerState<WifiScreen> {
                     const SizedBox(height: 12),
                     for (final s in _services)
                       Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Text(
-                          '• ${s.displayName}',
-                          style: textTheme.bodySmall?.copyWith(
-                            color: SpySenseColors.textSecondary,
-                          ),
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    s.displayName,
+                                    style: textTheme.bodyMedium?.copyWith(
+                                      color: SpySenseColors.textPrimary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  Text(
+                                    s.detail,
+                                    style: textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            StatusPill(
+                              label: s.activityHint,
+                              color: s.activityHint.contains('Video')
+                                  ? SpySenseColors.statusAttention
+                                  : (s.activityHint.contains('Media')
+                                      ? SpySenseColors.statusWarning
+                                      : SpySenseColors.statusNeutral),
+                            ),
+                          ],
                         ),
                       ),
                   ],

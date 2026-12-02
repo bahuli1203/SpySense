@@ -27,6 +27,7 @@ class BleObservedDevice {
     required this.category,
     required this.evidenceReason,
     required this.isKnown,
+    this.activityHint = 'Standard Gadget',
   });
 
   final String deviceId;
@@ -38,6 +39,7 @@ class BleObservedDevice {
   final BleDeviceCategory category;
   final String evidenceReason;
   final bool isKnown;
+  final String activityHint;
 }
 
 class BleScanOutcome {
@@ -221,6 +223,25 @@ class BleScannerService {
                 ? r.device.platformName.trim()
                 : 'Unnamed BLE Device');
 
+        final lowerName = name.toLowerCase();
+        String activityHint;
+        if (classified.category == BleDeviceCategory.trackerLike) {
+          activityHint = 'Location Tracker';
+        } else if (lowerName.contains('cam') ||
+            lowerName.contains('gopro') ||
+            lowerName.contains('dji') ||
+            lowerName.contains('insta360') ||
+            lowerName.contains('lens') ||
+            uuids.any((u) => u.toLowerCase().contains('111a'))) {
+          activityHint = 'Possible Camera / Recorder Gadget';
+        } else if (classified.category == BleDeviceCategory.audioCandidate) {
+          activityHint = 'Audio / Mic Capable';
+        } else if (classified.category == BleDeviceCategory.wearable) {
+          activityHint = 'Watch / Fitness Band';
+        } else {
+          activityHint = 'Standard Gadget';
+        }
+
         return BleObservedDevice(
           deviceId: id,
           name: name,
@@ -231,6 +252,7 @@ class BleScannerService {
           category: classified.category,
           evidenceReason: classified.reason,
           isKnown: knownIdentifiers.contains(id.toLowerCase()),
+          activityHint: activityHint,
         );
       }).toList()
         ..sort((a, b) => b.rssi.compareTo(a.rssi));

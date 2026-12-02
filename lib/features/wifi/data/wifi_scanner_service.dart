@@ -43,7 +43,7 @@ class WifiApObservation {
   final bool isKnown;
 }
 
-/// Discovered local-network service via authorised mDNS or SSDP.
+/// Discovered local-network device or service on the connected Wi-Fi.
 class LocalServiceObservation {
   const LocalServiceObservation({
     required this.protocol,
@@ -51,13 +51,15 @@ class LocalServiceObservation {
     required this.displayName,
     required this.detail,
     required this.isKnown,
+    this.activityHint = 'Connected Wi-Fi Device',
   });
 
-  final String protocol; // 'mDNS' | 'SSDP'
+  final String protocol; // 'mDNS' | 'SSDP' | 'Wi-Fi Host'
   final String identifier;
   final String displayName;
   final String detail;
   final bool isKnown;
+  final String activityHint;
 }
 
 /// Complete output of a Wi-Fi + optional authorised local-network scan.
@@ -191,10 +193,11 @@ class WifiScannerService {
     }
   }
 
-  /// Performs consent-gated mDNS + SSDP local discovery on the currently
-  /// connected network. Does NOT discover all hosts or perform packet sniffing.
+  /// Performs mDNS, SSDP, and local camera/streaming port discovery on the
+  /// currently connected Wi-Fi network to spot connected devices and video streams.
   Future<List<LocalServiceObservation>> discoverAuthorisedLocalServices({
     required Set<String> knownIdentifiers,
+    String? localIpv4,
   }) async {
     final results = <String, LocalServiceObservation>{};
 
@@ -207,12 +210,14 @@ class WifiScannerService {
         '_services._dns-sd._udp.local',
         '_http._tcp.local',
         '_rtsp._tcp.local',
+        '_onvif._tcp.local',
         '_googlecast._tcp.local',
+        '_airplay._tcp.local',
       ];
       for (final q in queries) {
         await for (final PtrResourceRecord ptr in mdns
             .lookup<PtrResourceRecord>(ResourceRecordQuery.serverPointer(q))
-            .timeout(const Duration(milliseconds: 900), onTimeout: (sink) {
+            .timeout(const Duration(milliseconds: 700), onTimeout: (sink) {
           sink.close();
         })) {
           final id = 'mdns:${ptr.domainName.toLowerCase()}';
@@ -222,6 +227,7 @@ class WifiScannerService {
             displayName: ptr.domainName,
             detail: 'Service type: $q',
             isKnown: knownIdentifiers.contains(id),
+            activityHint: _classifyActivityHint(ptr.domainName, q),
           );
         }
       }
@@ -255,7 +261,7 @@ class WifiScannerService {
         final text = utf8.decode(dg.data, allowMalformed: true);
         final headers = _parseSsdpHeaders(text);
         final usn = headers['usn'] ?? dg.address.address;
-        final server = headers['server'] ?? headers['st'] ?? 'UPnP device';
+        final server = headers['server'] ?? headers['st'] ?? 'Smart device';
         final id = 'ssdp:${dg.address.address}:$usn'.toLowerCase();
         results[id] = LocalServiceObservation(
           protocol: 'SSDP',
@@ -263,10 +269,11 @@ class WifiScannerService {
           displayName: '${dg.address.address} • $server',
           detail: headers['location'] ?? usn,
           isKnown: knownIdentifiers.contains(id),
+          activityHint: _classifyActivityHint(server, usn),
         );
       });
 
-      Timer(const Duration(milliseconds: 1500), () {
+      Timer(const Duration(milliseconds: 1200), () {
         if (!completer.isCompleted) completer.complete();
       });
       await completer.future;
@@ -277,7 +284,83 @@ class WifiScannerService {
       socket?.close();
     }
 
+    // 3. Fast local /24 subnet check for common camera/video-streaming ports (554 RTSP, 8080, 80)
+    if (localIpv4 != null && localIpv4.contains('.')) {
+      final parts = localIpv4.split('.');
+      if (parts.length == 4) {
+        final prefix = '${parts[0]}.${parts[1]}.${parts[2]}';
+        final selfHost = int.tryParse(parts[3]) ?? -1;
+        const portsToCheck = [554, 8080, 80];
+        const batchSize = 32;
+
+        for (var start = 1; start <= 254; start += batchSize) {
+          final futures = <Future<void>>[];
+          for (var host = start;
+              host < start + batchSize && host <= 254;
+              host++) {
+            if (host == selfHost) continue;
+            final ip = '$prefix.$host';
+            futures.add(() async {
+              final openPorts = <int>[];
+              for (final port in portsToCheck) {
+                try {
+                  final s = await Socket.connect(
+                    ip,
+                    port,
+                    timeout: const Duration(milliseconds: 180),
+                  );
+                  s.destroy();
+                  openPorts.add(port);
+                } catch (_) {}
+              }
+              if (openPorts.isNotEmpty) {
+                final id = 'host:$ip';
+                final hasRtsp = openPorts.contains(554);
+                results[id] = LocalServiceObservation(
+                  protocol: 'Wi-Fi Host',
+                  identifier: id,
+                  displayName: 'Device at $ip',
+                  detail: hasRtsp
+                      ? 'Video streaming port (554) open'
+                      : 'Web interface open',
+                  isKnown: knownIdentifiers.contains(id),
+                  activityHint: hasRtsp
+                      ? 'Possible Video / Camera Stream'
+                      : 'Connected Wi-Fi Device',
+                );
+              }
+            }());
+          }
+          await Future.wait(futures);
+        }
+      }
+    }
+
     return results.values.toList();
+  }
+
+  String _classifyActivityHint(String name, String detail) {
+    final combined = '$name $detail'.toLowerCase();
+    if (combined.contains('rtsp') ||
+        combined.contains('onvif') ||
+        combined.contains('axis') ||
+        combined.contains('ipcam') ||
+        combined.contains('camera') ||
+        combined.contains('webcam') ||
+        combined.contains('dvr') ||
+        combined.contains('nvr')) {
+      return 'Possible Video / Camera Stream';
+    }
+    if (combined.contains('googlecast') ||
+        combined.contains('airplay') ||
+        combined.contains('mediarenderer') ||
+        combined.contains('dlna') ||
+        combined.contains('roku') ||
+        combined.contains('sonos') ||
+        combined.contains('chromecast')) {
+      return 'Smart TV / Media Streamer';
+    }
+    return 'Connected Wi-Fi Device';
   }
 
   Map<String, String> _parseSsdpHeaders(String raw) {

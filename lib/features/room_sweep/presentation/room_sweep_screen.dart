@@ -668,13 +668,18 @@ class _RoomSweepScreenState extends ConsumerState<RoomSweepScreen> {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      '$pct%',
-                      style: TextStyle(
-                        fontSize: 34,
-                        fontWeight: FontWeight.w800,
-                        color: color,
-                        height: 1.05,
+                    TweenAnimationBuilder<double>(
+                      tween: Tween<double>(begin: 0, end: overallProb),
+                      duration: const Duration(milliseconds: 400),
+                      curve: Curves.easeOutCubic,
+                      builder: (context, val, _) => Text(
+                        '${(val * 100).round()}%',
+                        style: TextStyle(
+                          fontSize: 34,
+                          fontWeight: FontWeight.w800,
+                          color: color,
+                          height: 1.05,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 6),

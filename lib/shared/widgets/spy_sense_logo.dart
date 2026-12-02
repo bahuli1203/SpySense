@@ -87,14 +87,7 @@ class _SpySenseLogoPainter extends CustomPainter {
     shieldPath.close();
 
     final shieldFill = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          SpySenseColors.cardElevated,
-          SpySenseColors.navySurface,
-        ],
-      ).createShader(Rect.fromCircle(center: center, radius: radius));
+      ..color = SpySenseColors.navySurface;
     canvas.drawPath(shieldPath, shieldFill);
 
     final shieldBorder = Paint()

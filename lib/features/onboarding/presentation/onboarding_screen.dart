@@ -9,23 +9,23 @@ import 'package:spy_sense/shared/widgets/cyber_card.dart';
 
 class _OnboardingSlide {
   const _OnboardingSlide({
+    required this.stepBadge,
     required this.title,
-    required this.subtitle,
     required this.description,
-    required this.limitation,
+    required this.tip,
     required this.icon,
     required this.accent,
   });
 
+  final String stepBadge;
   final String title;
-  final String subtitle;
   final String description;
-  final String limitation;
+  final String tip;
   final IconData icon;
   final Color accent;
 }
 
-/// Interactive onboarding explaining SpySense inspection modules and limits.
+/// Clean, animated 4-slide walkthrough written in everyday language.
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
 
@@ -33,79 +33,68 @@ class OnboardingScreen extends ConsumerStatefulWidget {
   ConsumerState<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
-class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
+class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
+    with SingleTickerProviderStateMixin {
   final PageController _pageController = PageController();
+  late final AnimationController _pulseController;
   int _currentIndex = 0;
 
   static const List<_OnboardingSlide> _slides = [
     _OnboardingSlide(
-      title: 'Optical Inspection',
-      subtitle: 'Camera & Flashlight Glint Analysis',
+      stepBadge: 'Step 1 & 2',
+      title: 'Spot Hidden Lenses',
       description:
-          'Uses your phone camera and torch to inspect reflective glints across '
-          'multiple angles, extracts 8 optical features in Dart, and classifies '
-          'candidates with your bundled ML classifier.',
-      limitation:
-          'Bright glints can come from screws, mirrors, glass, LEDs, or polished '
-          'metal. A camera-lens prediction is only an indicator requiring manual check.',
-      icon: Icons.camera_alt_outlined,
-      accent: SpySenseColors.cyanHighlight,
-    ),
-    _OnboardingSlide(
-      title: 'Wi-Fi Scanning',
-      subtitle: 'Nearby Access Points & Authorised Discovery',
-      description:
-          'Lists nearby Wi-Fi access points, reads connected network details, '
-          'compares against saved baselines, and supports consent-gated local '
-          'mDNS/SSDP discovery on networks you are authorised to inspect.',
-      limitation:
-          'Android OS throttles Wi-Fi scans and restricts details without '
-          'location/nearby permissions. SpySense never performs packet sniffing '
-          'or unauthorised scanning.',
-      icon: Icons.wifi_tethering_rounded,
+          'Slowly pan your phone around the room with the flashlight on. '
+          'Tiny camera lenses reflect light differently than walls or screens, '
+          'and SpySense scores every area automatically.',
+      tip: 'Mirrors, screws, and glass can also shine—always check flagged spots with your eyes.',
+      icon: Icons.threesixty_rounded,
       accent: SpySenseColors.electricBlue,
     ),
     _OnboardingSlide(
-      title: 'Bluetooth LE Scanning',
-      subtitle: 'Advertising Beacons & Evidence Tags',
+      stepBadge: 'Step 3',
+      title: 'Check Wi-Fi & Devices',
       description:
-          'Observes advertising BLE peripherals, RSSI, service UUIDs, and '
-          'manufacturer payloads, applying evidence-backed tags while keeping '
-          'unverified devices honestly labeled Unknown.',
-      limitation:
-          'Non-advertising or powered-off devices cannot be seen, and RSSI '
-          'alone cannot measure exact physical distance.',
-      icon: Icons.bluetooth_searching_rounded,
-      accent: SpySenseColors.violetSoft,
+          'See nearby Wi-Fi networks and look for gadgets connected to the '
+          'Wi-Fi you are using—including smart TVs or devices advertising video streams.',
+      tip: 'You can mark your own router and phone as Trusted so unfamiliar items stand out.',
+      icon: Icons.wifi_tethering_rounded,
+      accent: SpySenseColors.statusNeutral,
     ),
     _OnboardingSlide(
-      title: 'Guided Room Sweep',
-      subtitle: 'Motion-Sensor Directional Coverage',
+      stepBadge: 'Step 4',
+      title: 'Find Nearby Trackers',
       description:
-          'Tracks accelerometer, gyroscope, and magnetometer motion to divide '
-          'your viewing sphere into 12 directional sectors and record manual '
-          'candidate markers.',
-      limitation:
-          'Phone motion sensors drift over time and track orientation coverage '
-          'rather than exact room coordinates.',
-      icon: Icons.threesixty_rounded,
+          'Check for active Bluetooth trackers, wireless mics, or smart gadgets '
+          'close to you and see simple distance hints like Very Close or Nearby.',
+      tip: 'Devices that are turned off or not broadcasting cannot be seen.',
+      icon: Icons.bluetooth_searching_rounded,
       accent: SpySenseColors.statusSuccess,
     ),
     _OnboardingSlide(
-      title: 'Privacy & Honest Limits',
-      subtitle: '100% On-Device • Zero Cloud Upload',
+      stepBadge: '100% Private',
+      title: 'Stays on Your Phone',
       description:
-          'All scans, ML classification, Drift SQLite history, and PDF reports '
-          'stay strictly on your phone. Permissions are requested only when you '
-          'choose to use a module.',
-      limitation: AppConstants.privacyDisclaimer,
-      icon: Icons.shield_outlined,
+          'Everything stays strictly on your device—no account, no cloud upload, '
+          'and you can create a simple PDF summary with 1–2 photos anytime.',
+      tip: AppConstants.privacyDisclaimer,
+      icon: Icons.verified_user_outlined,
       accent: SpySenseColors.statusWarning,
     ),
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    )..repeat(reverse: true);
+  }
+
+  @override
   void dispose() {
+    _pulseController.dispose();
     _pageController.dispose();
     super.dispose();
   }
@@ -115,9 +104,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       await ref
           .read(databaseProvider)
           .setSetting('onboarding_completed', 'true');
-    } catch (_) {
-      // Allow navigation even if storage fails in restricted environments.
-    }
+    } catch (_) {}
     if (!mounted) return;
     if (context.canPop()) {
       context.pop();
@@ -154,78 +141,85 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 itemBuilder: (context, index) {
                   final slide = _slides[index];
                   return SingleChildScrollView(
-                    padding: const EdgeInsets.all(20),
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        CyberCard(
-                          gradient: SpySenseColors.heroGradient,
-                          borderColor: slide.accent.withValues(alpha: 0.45),
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            children: [
-                              Container(
-                                width: 76,
-                                height: 76,
-                                decoration: BoxDecoration(
-                                  color: slide.accent.withValues(alpha: 0.16),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: slide.accent.withValues(alpha: 0.45),
+                        AnimatedBuilder(
+                          animation: _pulseController,
+                          builder: (context, _) {
+                            final scale = 1.0 + 0.04 * _pulseController.value;
+                            return Center(
+                              child: Transform.scale(
+                                scale: scale,
+                                child: Container(
+                                  width: 112,
+                                  height: 112,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: slide.accent.withValues(alpha: 0.10),
+                                    border: Border.all(
+                                      color: slide.accent.withValues(alpha: 0.28),
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    slide.icon,
+                                    size: 48,
+                                    color: slide.accent,
                                   ),
                                 ),
-                                child: Icon(
-                                  slide.icon,
-                                  size: 38,
-                                  color: slide.accent,
-                                ),
                               ),
-                              const SizedBox(height: 18),
-                              StatusPill(
-                                label:
-                                    'Module ${index + 1} of ${_slides.length}',
-                                color: slide.accent,
-                              ),
-                              const SizedBox(height: 14),
-                              Text(
-                                slide.title,
-                                textAlign: TextAlign.center,
-                                style: textTheme.headlineMedium,
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                slide.subtitle,
-                                textAlign: TextAlign.center,
-                                style: textTheme.titleMedium?.copyWith(
-                                  color: slide.accent,
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                              Text(
-                                slide.description,
-                                textAlign: TextAlign.center,
-                                style: textTheme.bodyMedium,
-                              ),
-                            ],
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 22),
+                        Center(
+                          child: StatusPill(
+                            label: slide.stepBadge,
+                            color: slide.accent,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          slide.title,
+                          textAlign: TextAlign.center,
+                          style: textTheme.headlineMedium?.copyWith(
+                            fontSize: 26,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        CyberCard(
+                          padding: const EdgeInsets.all(18),
+                          child: Text(
+                            slide.description,
+                            textAlign: TextAlign.center,
+                            style: textTheme.bodyMedium?.copyWith(
+                              color: SpySenseColors.textPrimary,
+                              fontSize: 15,
+                              height: 1.55,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 14),
                         CyberCard(
-                          borderColor: SpySenseColors.statusWarning
-                              .withValues(alpha: 0.4),
+                          padding: const EdgeInsets.all(14),
+                          borderColor: slide.accent.withValues(alpha: 0.25),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Icon(
-                                Icons.info_outline_rounded,
-                                color: SpySenseColors.statusWarning,
-                                size: 20,
+                              Icon(
+                                Icons.lightbulb_outline_rounded,
+                                size: 18,
+                                color: slide.accent,
                               ),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  slide.limitation,
-                                  style: textTheme.bodyMedium,
+                                  slide.tip,
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: SpySenseColors.textSecondary,
+                                  ),
                                 ),
                               ),
                             ],
@@ -239,44 +233,41 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-              child: Row(
+              child: Column(
                 children: [
                   Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: List.generate(_slides.length, (i) {
                       final active = i == _currentIndex;
                       return AnimatedContainer(
                         duration: const Duration(milliseconds: 220),
-                        margin: const EdgeInsets.only(right: 6),
-                        width: active ? 22 : 8,
+                        curve: Curves.easeOutCubic,
+                        margin: const EdgeInsets.symmetric(horizontal: 4),
+                        width: active ? 24 : 8,
                         height: 8,
                         decoration: BoxDecoration(
                           color: active
-                              ? SpySenseColors.cyanHighlight
+                              ? SpySenseColors.electricBlue
                               : SpySenseColors.borderSubtle,
                           borderRadius: BorderRadius.circular(999),
                         ),
                       );
                     }),
                   ),
-                  const Spacer(),
-                  FilledButton.icon(
-                    onPressed: () {
-                      if (isLast) {
-                        _completeOnboarding();
-                      } else {
-                        _pageController.nextPage(
-                          duration: const Duration(milliseconds: 260),
-                          curve: Curves.easeOutCubic,
-                        );
-                      }
-                    },
-                    icon: Icon(
-                      isLast
-                          ? Icons.check_circle_outline_rounded
-                          : Icons.arrow_forward_rounded,
-                      size: 18,
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: isLast
+                          ? _completeOnboarding
+                          : () {
+                              _pageController.nextPage(
+                                duration: const Duration(milliseconds: 280),
+                                curve: Curves.easeOutCubic,
+                              );
+                            },
+                      child: Text(isLast ? 'Get Started' : 'Next'),
                     ),
-                    label: Text(isLast ? 'Finish' : 'Next'),
                   ),
                 ],
               ),

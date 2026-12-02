@@ -95,7 +95,7 @@ class _BleScreenState extends ConsumerState<BleScreen> {
           identifier: dev.deviceId,
           displayName: dev.name,
           rssi: dev.rssi,
-          securityOrCategory: dev.category.label,
+          securityOrCategory: dev.activityHint,
           rawMetadataJson: jsonEncode({
             'serviceUuids': dev.serviceUuids,
             'manufacturerData': dev.manufacturerDataHex
@@ -276,8 +276,10 @@ class _BleScreenState extends ConsumerState<BleScreen> {
                             ),
                           ),
                           StatusPill(
-                            label: _friendlyCategory(dev.category),
-                            color: _categoryColor(dev.category),
+                            label: dev.activityHint,
+                            color: dev.activityHint.contains('Camera')
+                                ? SpySenseColors.statusAttention
+                                : _categoryColor(dev.category),
                           ),
                         ],
                       ),

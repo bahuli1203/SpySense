@@ -140,8 +140,21 @@ class _InspectionSessionScreenState
     final unknownWifi = devices
         .where((d) => !d.isKnown && d.sourceType == 'wifi')
         .length;
+    final videoWifiDevices = devices
+        .where(
+          (d) =>
+              !d.isKnown &&
+              (d.sourceType == 'wifi_device' ||
+                  d.sourceType == 'mdns' ||
+                  d.sourceType == 'ssdp') &&
+              d.securityOrCategory.toLowerCase().contains('video'),
+        )
+        .length;
 
     var combined = peakOptical;
+    if (videoWifiDevices > 0) {
+      combined = math.max(combined, 0.45);
+    }
     if (unknownTrackers > 0) {
       combined = math.max(combined, 0.35);
       if (peakOptical >= 0.25) {
@@ -217,7 +230,6 @@ class _InspectionSessionScreenState
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final pct = (_sessionProbability * 100).round();
     final probColor = _probColor(_sessionProbability);
     final topPhotos = _topPhotoObservations();
 
@@ -253,30 +265,60 @@ class _InspectionSessionScreenState
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Text(
-                        _executedModules.isEmpty ? '—' : '$pct%',
-                        style: TextStyle(
-                          fontSize: 36,
-                          fontWeight: FontWeight.w800,
-                          color: _executedModules.isEmpty
-                              ? SpySenseColors.textPrimary
-                              : probColor,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      if (_executedModules.isNotEmpty)
-                        Expanded(
-                          child: Text(
-                            'hidden camera likelihood',
-                            style: textTheme.bodySmall,
+                  const SizedBox(height: 8),
+                  TweenAnimationBuilder<double>(
+                    tween: Tween<double>(
+                      begin: 0,
+                      end: _executedModules.isEmpty ? 0.0 : _sessionProbability,
+                    ),
+                    duration: const Duration(milliseconds: 550),
+                    curve: Curves.easeOutCubic,
+                    builder: (context, animProb, _) {
+                      final animPct = (animProb * 100).round();
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              Text(
+                                _executedModules.isEmpty ? '—' : '$animPct%',
+                                style: TextStyle(
+                                  fontSize: 36,
+                                  fontWeight: FontWeight.w800,
+                                  color: _executedModules.isEmpty
+                                      ? SpySenseColors.textPrimary
+                                      : probColor,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              if (_executedModules.isNotEmpty)
+                                Expanded(
+                                  child: Text(
+                                    'hidden camera likelihood',
+                                    style: textTheme.bodySmall,
+                                  ),
+                                ),
+                            ],
                           ),
-                        ),
-                    ],
+                          if (_executedModules.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(999),
+                              child: LinearProgressIndicator(
+                                value: animProb.clamp(0.03, 1.0),
+                                minHeight: 7,
+                                backgroundColor: SpySenseColors.cardElevated,
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  probColor,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      );
+                    },
                   ),
                   const SizedBox(height: 6),
                   Text(
@@ -501,7 +543,7 @@ class _GuidedStepCard extends StatelessWidget {
     return CyberCard(
       onTap: onPressed,
       borderColor: isNext
-          ? SpySenseColors.textPrimary.withValues(alpha: 0.45)
+          ? SpySenseColors.electricBlue.withValues(alpha: 0.65)
           : (done
               ? SpySenseColors.statusSuccess.withValues(alpha: 0.45)
               : SpySenseColors.borderSubtle),
