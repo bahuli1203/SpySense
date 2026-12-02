@@ -20,15 +20,22 @@ class CyberCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(20);
+    final radius = BorderRadius.circular(22);
     final decoration = BoxDecoration(
       color: gradient == null ? SpySenseColors.cardDark : null,
       gradient: gradient,
       borderRadius: radius,
       border: Border.all(
-        color: borderColor ?? SpySenseColors.borderSubtle,
+        color: borderColor ?? SpySenseColors.borderSubtle.withValues(alpha: 0.75),
         width: 1,
       ),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.28),
+          blurRadius: 18,
+          offset: const Offset(0, 8),
+        ),
+      ],
     );
 
     if (onTap == null) {

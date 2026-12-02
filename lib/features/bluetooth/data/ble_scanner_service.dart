@@ -44,15 +44,26 @@ class BleScanOutcome {
   const BleScanOutcome({
     required this.devices,
     this.unavailableReason,
+    this.bluetoothTurnedOff = false,
+    this.needsPermissionSettings = false,
   });
 
   final List<BleObservedDevice> devices;
   final String? unavailableReason;
+  final bool bluetoothTurnedOff;
+  final bool needsPermissionSettings;
 }
 
 /// Pure-Dart Bluetooth LE evidence evaluator and `flutter_blue_plus` scanner.
 class BleScannerService {
   const BleScannerService();
+
+  static String proximityLabel(int rssi) {
+    if (rssi >= -55) return 'Very Close';
+    if (rssi >= -72) return 'Nearby';
+    if (rssi >= -85) return 'In Room / Next Room';
+    return 'Far Away';
+  }
 
   static const Set<String> _audioServicePrefixes = {
     '110a',
@@ -147,27 +158,34 @@ class BleScannerService {
 
       final scanPerm = await Permission.bluetoothScan.request();
       final connectPerm = await Permission.bluetoothConnect.request();
-      if (!scanPerm.isGranted && !connectPerm.isGranted) {
+      if (!scanPerm.isGranted || !connectPerm.isGranted) {
         // Legacy Android <=11 uses location permission for BLE scans
         final locPerm = await Permission.locationWhenInUse.request();
-        if (!locPerm.isGranted) {
-          return const BleScanOutcome(
-            devices: [],
+        if (!scanPerm.isGranted && !locPerm.isGranted) {
+          return BleScanOutcome(
+            devices: const [],
+            needsPermissionSettings:
+                scanPerm.isPermanentlyDenied || locPerm.isPermanentlyDenied,
             unavailableReason:
-                'Bluetooth scan permissions were denied. Grant Nearby Devices / Bluetooth permissions.',
+                'Please allow Nearby Devices / Bluetooth permission so SpySense can look for nearby Bluetooth gadgets.',
           );
         }
       }
 
-      final adapterState = await FlutterBluePlus.adapterState.first.timeout(
-        const Duration(seconds: 2),
-        onTimeout: () => BluetoothAdapterState.unknown,
-      );
+      final adapterState = await FlutterBluePlus.adapterState
+          .where((s) => s != BluetoothAdapterState.unknown)
+          .first
+          .timeout(
+            const Duration(seconds: 3),
+            onTimeout: () => BluetoothAdapterState.unknown,
+          );
       if (adapterState != BluetoothAdapterState.on) {
         return BleScanOutcome(
           devices: const [],
-          unavailableReason:
-              'Bluetooth adapter is ${adapterState.name}. Enable Bluetooth to scan.',
+          bluetoothTurnedOff: adapterState == BluetoothAdapterState.off,
+          unavailableReason: adapterState == BluetoothAdapterState.off
+              ? 'Bluetooth is turned off. Turn on Bluetooth to check nearby gadgets.'
+              : 'Bluetooth is not ready yet. Make sure Bluetooth is turned on and try again.',
         );
       }
 

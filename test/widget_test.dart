@@ -50,8 +50,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(DashboardScreen), findsOneWidget);
-    expect(find.text('Start New Inspection'), findsOneWidget);
-    expect(find.text('Scan Now'), findsOneWidget);
+    expect(find.text('Check This Room'), findsOneWidget);
+    expect(find.text('Start Room Sweep'), findsOneWidget);
 
     for (final module in DashboardModules.scanModules) {
       expect(find.text(module.title), findsOneWidget);
@@ -62,14 +62,14 @@ void main() {
       250,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Known Devices'), findsOneWidget);
-    expect(find.text('Previous Reports'), findsOneWidget);
-    expect(find.text('Research Mode'), findsOneWidget);
+    expect(find.text('Trusted Devices'), findsOneWidget);
+    expect(find.text('Past Checks'), findsOneWidget);
+    expect(find.text('Test Lab'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
     expect(find.text(AppConstants.privacyDisclaimer), findsOneWidget);
 
-    // Tap Research Mode and verify real ResearchScreen opens.
-    await tester.tap(find.text('Research Mode'));
+    // Tap Test Lab and verify real ResearchScreen opens.
+    await tester.tap(find.text('Test Lab'));
     await tester.pumpAndSettle();
     expect(find.text('Log Controlled Sample'), findsOneWidget);
     await tester.scrollUntilVisible(
@@ -95,6 +95,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(DashboardScreen), findsOneWidget);
-    expect(find.text('Scan Now'), findsOneWidget);
+    expect(find.text('Start Room Sweep'), findsOneWidget);
   });
 }

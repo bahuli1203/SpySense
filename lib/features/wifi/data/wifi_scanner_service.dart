@@ -67,18 +67,29 @@ class WifiScanOutcome {
     required this.accessPoints,
     required this.localServices,
     this.unavailableReason,
+    this.needsLocationService = false,
+    this.needsPermissionSettings = false,
   });
 
   final ConnectedWifiSnapshot connected;
   final List<WifiApObservation> accessPoints;
   final List<LocalServiceObservation> localServices;
   final String? unavailableReason;
+  final bool needsLocationService;
+  final bool needsPermissionSettings;
 }
 
 /// Scans nearby Wi-Fi APs, reads connected interface details, and performs
 /// consent-gated mDNS/SSDP discovery using pure Dart/Flutter plugins.
 class WifiScannerService {
   const WifiScannerService();
+
+  static String signalStrengthLabel(int rssi) {
+    if (rssi >= -55) return 'Very Strong';
+    if (rssi >= -70) return 'Good';
+    if (rssi >= -82) return 'Fair';
+    return 'Weak';
+  }
 
   Future<ConnectedWifiSnapshot> readConnectedInfo() async {
     try {
@@ -98,34 +109,44 @@ class WifiScannerService {
   Future<WifiScanOutcome> scanAccessPoints({
     required Set<String> knownIdentifiers,
   }) async {
-    final connected = await readConnectedInfo();
-
     try {
       final locPerm = await Permission.locationWhenInUse.request();
       final nearbyPerm = await Permission.nearbyWifiDevices.request();
+      final connected = await readConnectedInfo();
+
       if (!locPerm.isGranted && !nearbyPerm.isGranted) {
         return WifiScanOutcome(
           connected: connected,
           accessPoints: const [],
           localServices: const [],
+          needsPermissionSettings:
+              locPerm.isPermanentlyDenied || nearbyPerm.isPermanentlyDenied,
           unavailableReason:
-              'Wi-Fi scanning requires Location or Nearby Wi-Fi Devices permission on Android.',
+              'Please allow Location or Nearby Wi-Fi access so SpySense can check Wi-Fi networks around you.',
         );
       }
 
-      final canStart = await WiFiScan.instance.canStartScan(askPermissions: true);
-      if (canStart != CanStartScan.yes) {
+      final locService = await Permission.locationWhenInUse.serviceStatus;
+      if (locService == ServiceStatus.disabled) {
         return WifiScanOutcome(
           connected: connected,
           accessPoints: const [],
           localServices: const [],
+          needsLocationService: true,
           unavailableReason:
-              'Android OS prevented Wi-Fi scan start (${canStart.name}). '
-              'Ensure Wi-Fi and Location services are enabled or wait for scan throttle cooldown.',
+              'Please turn on your phone\'s Location toggle in Quick Settings — Android requires it to scan nearby Wi-Fi.',
         );
       }
 
-      await WiFiScan.instance.startScan();
+      final canStart = await WiFiScan.instance.canStartScan(askPermissions: true);
+      if (canStart == CanStartScan.yes) {
+        try {
+          await WiFiScan.instance.startScan();
+        } catch (_) {
+          // Fall through to read cached OS scan results if throttled.
+        }
+      }
+
       final canRead =
           await WiFiScan.instance.canGetScannedResults(askPermissions: true);
       if (canRead != CanGetScannedResults.yes) {
@@ -133,15 +154,16 @@ class WifiScannerService {
           connected: connected,
           accessPoints: const [],
           localServices: const [],
+          needsLocationService: canStart == CanStartScan.noLocationServiceDisabled,
           unavailableReason:
-              'Cannot read Wi-Fi scan results (${canRead.name}).',
+              'Could not read nearby Wi-Fi networks right now. Make sure Wi-Fi and Location are turned on, then try again.',
         );
       }
 
       final rawResults = await WiFiScan.instance.getScannedResults();
       final aps = rawResults.map((ap) {
         final bssid = ap.bssid.trim();
-        final ssid = ap.ssid.trim().isEmpty ? '<Hidden SSID>' : ap.ssid.trim();
+        final ssid = ap.ssid.trim().isEmpty ? 'Hidden Network' : ap.ssid.trim();
         return WifiApObservation(
           ssid: ssid,
           bssid: bssid,
@@ -159,11 +181,12 @@ class WifiScannerService {
         localServices: const [],
       );
     } catch (e) {
-      return WifiScanOutcome(
-        connected: connected,
-        accessPoints: const [],
-        localServices: const [],
-        unavailableReason: 'Wi-Fi scan unavailable on this host: $e',
+      return const WifiScanOutcome(
+        connected: ConnectedWifiSnapshot(),
+        accessPoints: [],
+        localServices: [],
+        unavailableReason:
+            'Could not check nearby Wi-Fi networks right now. Please make sure Wi-Fi and Location are turned on.',
       );
     }
   }

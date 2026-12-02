@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:spy_sense/app/theme/spy_sense_theme.dart';
 import 'package:spy_sense/core/database/spy_sense_database.dart';
 import 'package:spy_sense/core/providers/app_providers.dart';
@@ -28,6 +29,7 @@ class _WifiScreenState extends ConsumerState<WifiScreen> {
   List<WifiApObservation> _aps = const [];
   List<LocalServiceObservation> _services = const [];
   String? _unavailableReason;
+  bool _needsPermissionSettings = false;
   String? _activeSessionId;
 
   @override
@@ -56,6 +58,7 @@ class _WifiScreenState extends ConsumerState<WifiScreen> {
     setState(() {
       _scanning = true;
       _unavailableReason = null;
+      _needsPermissionSettings = false;
     });
     final knownIds = await _loadKnownIdentifiers();
     final outcome = await _service.scanAccessPoints(knownIdentifiers: knownIds);
@@ -68,6 +71,7 @@ class _WifiScreenState extends ConsumerState<WifiScreen> {
       _connected = outcome.connected;
       _aps = outcome.accessPoints;
       _unavailableReason = outcome.unavailableReason;
+      _needsPermissionSettings = outcome.needsPermissionSettings;
     });
   }
 
@@ -216,7 +220,7 @@ class _WifiScreenState extends ConsumerState<WifiScreen> {
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Wi-Fi Scanner')),
+      appBar: AppBar(title: const Text('Wi-Fi Check')),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),
@@ -226,13 +230,17 @@ class _WifiScreenState extends ConsumerState<WifiScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Connected Network', style: textTheme.titleMedium),
+                  Text('Your Current Wi-Fi', style: textTheme.titleMedium),
                   const SizedBox(height: 8),
                   Text(
-                    'SSID: ${_connected?.ssid ?? "Not connected / unavailable"}\n'
-                    'BSSID: ${_connected?.bssid ?? "Unavailable"}\n'
-                    'IP: ${_connected?.ipv4 ?? "Unavailable"} • Gateway: ${_connected?.gatewayIp ?? "Unavailable"}',
-                    style: textTheme.bodyMedium,
+                    (_connected?.ssid != null &&
+                            _connected!.ssid!.isNotEmpty &&
+                            !_connected!.ssid!.contains('unknown'))
+                        ? 'Connected to: ${_connected!.ssid!.replaceAll('"', '')}'
+                        : 'Not connected to Wi-Fi right now',
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: SpySenseColors.textPrimary,
+                    ),
                   ),
                   const SizedBox(height: 14),
                   SizedBox(
@@ -240,7 +248,9 @@ class _WifiScreenState extends ConsumerState<WifiScreen> {
                     child: FilledButton.icon(
                       onPressed: _scanning ? null : _runWifiScan,
                       icon: const Icon(Icons.wifi_find_rounded),
-                      label: Text(_scanning ? 'Scanning APs...' : 'Scan Nearby Wi-Fi'),
+                      label: Text(
+                        _scanning ? 'Checking Nearby Wi-Fi...' : 'Check Nearby Wi-Fi',
+                      ),
                     ),
                   ),
                 ],
@@ -250,24 +260,36 @@ class _WifiScreenState extends ConsumerState<WifiScreen> {
               const SizedBox(height: 12),
               CyberCard(
                 borderColor: SpySenseColors.statusWarning.withValues(alpha: 0.45),
-                child: Text(
-                  _unavailableReason!,
-                  style: textTheme.bodyMedium?.copyWith(
-                    color: SpySenseColors.statusWarning,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _unavailableReason!,
+                      style: textTheme.bodyMedium?.copyWith(
+                        color: SpySenseColors.statusWarning,
+                      ),
+                    ),
+                    if (_needsPermissionSettings) ...[
+                      const SizedBox(height: 10),
+                      OutlinedButton(
+                        onPressed: openAppSettings,
+                        child: const Text('Open App Settings'),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ],
             const SizedBox(height: 16),
             Text(
-              'Access Points (${_aps.length})',
+              'Nearby Networks (${_aps.length})',
               style: textTheme.titleLarge?.copyWith(fontSize: 18),
             ),
             const SizedBox(height: 8),
             if (_aps.isEmpty)
               const CyberCard(
                 child: Text(
-                  'No access points scanned yet. Tap "Scan Nearby Wi-Fi" to list visible APs and compare against your baseline.',
+                  'No Wi-Fi networks checked yet. Tap "Check Nearby Wi-Fi" to see what networks are close by.',
                 ),
               )
             else
@@ -286,7 +308,7 @@ class _WifiScreenState extends ConsumerState<WifiScreen> {
                             child: Text(ap.ssid, style: textTheme.titleMedium),
                           ),
                           StatusPill(
-                            label: ap.isKnown ? 'Known' : 'Unmatched AP',
+                            label: ap.isKnown ? 'Trusted' : 'Unfamiliar',
                             color: ap.isKnown
                                 ? SpySenseColors.statusSuccess
                                 : SpySenseColors.statusNeutral,
@@ -295,12 +317,10 @@ class _WifiScreenState extends ConsumerState<WifiScreen> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'BSSID: ${ap.bssid} • ${ap.rssi} dBm • ${ap.frequencyMhz} MHz',
-                        style: textTheme.bodySmall,
-                      ),
-                      Text(
-                        'Security: ${ap.capabilities.isEmpty ? "Unavailable" : ap.capabilities}',
-                        style: textTheme.bodySmall,
+                        'Signal: ${WifiScannerService.signalStrengthLabel(ap.rssi)}',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: SpySenseColors.textSecondary,
+                        ),
                       ),
                       if (!ap.isKnown) ...[
                         const SizedBox(height: 8),
@@ -311,7 +331,7 @@ class _WifiScreenState extends ConsumerState<WifiScreen> {
                             displayName: ap.ssid,
                           ),
                           icon: const Icon(Icons.bookmark_add_outlined, size: 16),
-                          label: const Text('Mark as Known'),
+                          label: const Text('Mark as Trusted'),
                         ),
                       ],
                     ],
@@ -325,13 +345,13 @@ class _WifiScreenState extends ConsumerState<WifiScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Authorised Local Discovery (mDNS & SSDP)',
+                    'Smart Home & Network Devices',
                     style: textTheme.titleMedium,
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Discovers advertising services on networks you are authorised to inspect. '
-                    'This does NOT enumerate all hosts, sniff packets, or bypass authentication.',
+                    'Looks for smart TVs, speakers, or cameras connected to your current Wi-Fi. '
+                    'Only use this on a network you are allowed to check.',
                     style: textTheme.bodySmall,
                   ),
                   const SizedBox(height: 8),
@@ -339,7 +359,7 @@ class _WifiScreenState extends ConsumerState<WifiScreen> {
                     data: (consented) => SwitchListTile.adaptive(
                       contentPadding: EdgeInsets.zero,
                       title: const Text(
-                        'I am authorised to inspect this local network',
+                        'I have permission to check this Wi-Fi',
                       ),
                       value: consented,
                       onChanged: (v) async {
@@ -355,11 +375,11 @@ class _WifiScreenState extends ConsumerState<WifiScreen> {
                   const SizedBox(height: 6),
                   OutlinedButton.icon(
                     onPressed: _discoveringLocal ? null : _runAuthorisedDiscovery,
-                    icon: const Icon(Icons.dns_outlined, size: 18),
+                    icon: const Icon(Icons.devices_rounded, size: 18),
                     label: Text(
                       _discoveringLocal
-                          ? 'Discovering mDNS / SSDP...'
-                          : 'Discover Local Services',
+                          ? 'Looking for Devices...'
+                          : 'Find Devices on This Wi-Fi',
                     ),
                   ),
                   if (_services.isNotEmpty) ...[
@@ -368,7 +388,7 @@ class _WifiScreenState extends ConsumerState<WifiScreen> {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Text(
-                          '[${s.protocol}] ${s.displayName}\n${s.detail}',
+                          '• ${s.displayName}',
                           style: textTheme.bodySmall?.copyWith(
                             color: SpySenseColors.textSecondary,
                           ),

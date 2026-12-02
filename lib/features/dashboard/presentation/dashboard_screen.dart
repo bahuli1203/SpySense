@@ -80,25 +80,25 @@ class DashboardScreen extends ConsumerWidget {
                   _HeroInspectionCard(
                     mlReady: mlModel != null,
                     mlLoading: classifierAsync.isLoading,
-                    onStartInspection: () =>
+                    onStartRoomSweep: () =>
+                        context.push(SpySenseRoutes.roomSweep),
+                    onFullCheck: () =>
                         context.push(SpySenseRoutes.newInspection),
-                    onCheckCapabilities: () =>
-                        context.push(SpySenseRoutes.capabilities),
                   ),
                   const SizedBox(height: 14),
                   _StatusOverviewRow(
                     lastInspectionLabel: lastSession == null
-                        ? 'None recorded'
+                        ? 'No checks yet'
                         : lastSession.startedAt
                             .toLocal()
                             .toString()
                             .substring(0, 16),
                     lastInspectionCaption: lastSession == null
-                        ? 'Tap for reports'
-                        : 'Coverage ${lastSession.roomCoveragePercent.toStringAsFixed(0)}%',
+                        ? 'Tap to view history'
+                        : '${lastSession.roomCoveragePercent.toStringAsFixed(0)}% of room checked',
                     mlStatusLabel: classifierAsync.isLoading
-                        ? 'Loading ML...'
-                        : (mlModel != null ? 'ML Ready' : 'ML Unavailable'),
+                        ? 'Preparing...'
+                        : (mlModel != null ? 'Ready' : 'Check Phone'),
                     mlStatusAccent: mlModel != null
                         ? SpySenseColors.statusSuccess
                         : SpySenseColors.statusWarning,
@@ -108,15 +108,15 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 22),
                   const _SectionHeader(
-                    title: 'Inspection Modules',
-                    trailing: '4 Sensors',
+                    title: 'Quick Checks',
+                    trailing: '4 Tools',
                   ),
                   const SizedBox(height: 12),
                   _ModuleGrid(modules: DashboardModules.scanModules),
                   const SizedBox(height: 22),
                   const _SectionHeader(
-                    title: 'Workspace & Tools',
-                    trailing: 'On-Device',
+                    title: 'Saved & Tools',
+                    trailing: 'Private',
                   ),
                   const SizedBox(height: 12),
                   _ModuleGrid(modules: DashboardModules.managementModules),
@@ -159,21 +159,21 @@ class _HeroInspectionCard extends StatelessWidget {
   const _HeroInspectionCard({
     required this.mlReady,
     required this.mlLoading,
-    required this.onStartInspection,
-    required this.onCheckCapabilities,
+    required this.onStartRoomSweep,
+    required this.onFullCheck,
   });
 
   final bool mlReady;
   final bool mlLoading;
-  final VoidCallback onStartInspection;
-  final VoidCallback onCheckCapabilities;
+  final VoidCallback onStartRoomSweep;
+  final VoidCallback onFullCheck;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
     return CyberCard(
-      onTap: onStartInspection,
+      onTap: onStartRoomSweep,
       gradient: SpySenseColors.heroGradient,
       borderColor: SpySenseColors.cyanHighlight.withValues(alpha: 0.4),
       padding: const EdgeInsets.all(20),
@@ -188,14 +188,14 @@ class _HeroInspectionCard extends StatelessWidget {
               alignment: WrapAlignment.spaceBetween,
               children: [
                 const StatusPill(
-                  label: 'Local-Only Engine',
+                  label: '100% Private on Phone',
                   color: SpySenseColors.cyanHighlight,
                   icon: Icons.lock_outline_rounded,
                 ),
                 StatusPill(
                   label: mlLoading
-                      ? 'Loading Classifier'
-                      : (mlReady ? 'Offline RF Model Ready' : 'ML Offline'),
+                      ? 'Preparing Scanner'
+                      : (mlReady ? 'Smart Scanner Ready' : 'Limited Mode'),
                   color: mlReady
                       ? SpySenseColors.statusSuccess
                       : SpySenseColors.violetSoft,
@@ -205,13 +205,13 @@ class _HeroInspectionCard extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Text(
-            'Start New Inspection',
-            style: textTheme.headlineMedium?.copyWith(fontSize: 24),
+            'Check This Room',
+            style: textTheme.headlineMedium?.copyWith(fontSize: 25),
           ),
           const SizedBox(height: 6),
           Text(
-            'Run a guided room privacy check across optical reflections, '
-            'Wi-Fi access points, Bluetooth LE beacons, and directional sweep.',
+            'Slowly pan your phone around the room to automatically spot '
+            'hidden camera reflections and see a probability score for every area.',
             style: textTheme.bodyMedium,
           ),
           const SizedBox(height: 18),
@@ -219,10 +219,10 @@ class _HeroInspectionCard extends StatelessWidget {
             children: [
               Expanded(
                 child: FilledButton.icon(
-                  onPressed: onStartInspection,
+                  onPressed: onStartRoomSweep,
                   icon: const Icon(Icons.radar_rounded, size: 20),
                   label: const Text(
-                    'Scan Now',
+                    'Start Room Sweep',
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -230,10 +230,10 @@ class _HeroInspectionCard extends StatelessWidget {
               const SizedBox(width: 10),
               Flexible(
                 child: OutlinedButton.icon(
-                  onPressed: onCheckCapabilities,
+                  onPressed: onFullCheck,
                   icon: const Icon(Icons.checklist_rounded, size: 18),
                   label: const Text(
-                    'Capabilities',
+                    'Full Check',
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -274,7 +274,7 @@ class _StatusOverviewRow extends StatelessWidget {
             child: _MetricContent(
               icon: Icons.history_rounded,
               accent: SpySenseColors.statusNeutral,
-              label: 'Last Inspection',
+              label: 'Last Check',
               value: lastInspectionLabel,
               caption: lastInspectionCaption,
             ),
@@ -286,11 +286,11 @@ class _StatusOverviewRow extends StatelessWidget {
             onTap: onCapabilitiesTap,
             padding: const EdgeInsets.all(14),
             child: _MetricContent(
-              icon: Icons.memory_rounded,
+              icon: Icons.verified_user_outlined,
               accent: mlStatusAccent,
-              label: 'Module Availability',
+              label: 'Phone Readiness',
               value: mlStatusLabel,
-              caption: 'Tap to check hardware',
+              caption: 'Tap to check permissions',
             ),
           ),
         ),

@@ -4,11 +4,11 @@ import 'package:flutter/material.dart';
 class SpySenseColors {
   SpySenseColors._();
 
-  static const Color navyDeep = Color(0xFF050A18);
-  static const Color navySurface = Color(0xFF0B132B);
-  static const Color cardDark = Color(0xFF111C38);
-  static const Color cardElevated = Color(0xFF172549);
-  static const Color borderSubtle = Color(0xFF223461);
+  static const Color navyDeep = Color(0xFF060913);
+  static const Color navySurface = Color(0xFF0C1224);
+  static const Color cardDark = Color(0xFF111A33);
+  static const Color cardElevated = Color(0xFF172342);
+  static const Color borderSubtle = Color(0xFF22335C);
 
   static const Color electricBlue = Color(0xFF2979FF);
   static const Color cyanHighlight = Color(0xFF00E5FF);

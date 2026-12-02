@@ -88,4 +88,44 @@ void main() {
     expect(decodedCrop, isNotNull);
     expect(decodedCrop!.width, greaterThan(10));
   });
+
+  test('checkQuality flags broad screen/torch glare and analyzeLiveLumaFrame normalizes Y-plane', () {
+    const extractor = OpticalFeatureExtractor();
+
+    // Simulate a bright broad screen glare patch (100x80 at luma 238)
+    final glareFrame = img.Image(width: 320, height: 240);
+    img.fill(glareFrame, color: img.ColorRgb8(40, 40, 40));
+    img.fillRect(
+      glareFrame,
+      x1: 60,
+      y1: 50,
+      x2: 180,
+      y2: 140,
+      color: img.ColorRgb8(238, 238, 238),
+    );
+    final glareQuality = extractor.checkQuality(glareFrame);
+    expect(glareQuality.screenGlareDetected, isTrue);
+    expect(glareQuality.lightingLabel, 'Screen Glare');
+
+    // Simulate a live Y-plane buffer with a compact bright pinpoint glint
+    final yPlane = Uint8List.fromList(List<int>.filled(320 * 240, 28));
+    for (var y = 117; y <= 123; y++) {
+      for (var x = 157; x <= 163; x++) {
+        yPlane[y * 320 + x] = 240;
+      }
+    }
+    final liveHit = extractor.analyzeLiveLumaFrame(
+      yPlaneBytes: yPlane,
+      width: 320,
+      height: 240,
+      rowStride: 320,
+      classifier: classifier,
+      angleLabel: 'Straight Ahead',
+      torchUsed: true,
+      cameraOrientation: 'Straight Ahead',
+    );
+    expect(liveHit, isNotNull);
+    expect(liveHit!.prediction, isNotNull);
+    expect(liveHit.prediction!.classScores.length, 5);
+  });
 }
