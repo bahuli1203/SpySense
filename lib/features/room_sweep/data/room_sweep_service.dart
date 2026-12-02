@@ -1,7 +1,11 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
-/// Represents one of 12 directional sectors around the viewing sphere
-/// (6 azimuth wedges x 2 elevation bands).
+import 'package:spy_sense/core/ml/reflection_model_types.dart';
+import 'package:spy_sense/features/optical/data/optical_feature_extractor.dart';
+
+/// Represents one of 12 directional places around the room
+/// (6 horizontal directions x 2 height levels).
 class SweepSector {
   const SweepSector({
     required this.index,
@@ -10,18 +14,53 @@ class SweepSector {
     required this.label,
     required this.completed,
     required this.candidateMarkerCount,
+    this.framesAnalyzed = 0,
+    this.cameraProbability = 0.0,
+    this.classProbabilities = const {},
+    this.glareDetected = false,
+    this.bestCropBytes,
   });
 
   final int index;
-  final int azimuthIndex; // 0..5 (60 deg each)
-  final int elevationIndex; // 0 = Upper, 1 = Level/Lower
+  final int azimuthIndex; // 0..5
+  final int elevationIndex; // 0 = High / Ceiling, 1 = Eye & Desk Level
   final String label;
   final bool completed;
   final int candidateMarkerCount;
 
+  /// Number of normalized camera frames analyzed in this place.
+  final int framesAnalyzed;
+
+  /// Highest camera-lens probability (0.0..1.0) observed in this place.
+  final double cameraProbability;
+
+  /// Full 5-class probability breakdown for the strongest reflection here.
+  final Map<String, double> classProbabilities;
+
+  /// Whether broad screen or mirror torch glare was detected in this place.
+  final bool glareDetected;
+
+  /// Thumbnail of the strongest reflection spotted in this place.
+  final Uint8List? bestCropBytes;
+
+  bool get hasDetection => candidateMarkerCount > 0 || cameraProbability >= 0.25;
+
+  String get riskLabel {
+    if (!completed && framesAnalyzed == 0) return 'Not Checked';
+    if (cameraProbability >= 0.60) return 'High Chance';
+    if (cameraProbability >= 0.30) return 'Worth Checking';
+    if (cameraProbability >= 0.12) return 'Low Chance';
+    return 'Looks Clear';
+  }
+
   SweepSector copyWith({
     bool? completed,
     int? candidateMarkerCount,
+    int? framesAnalyzed,
+    double? cameraProbability,
+    Map<String, double>? classProbabilities,
+    bool? glareDetected,
+    Uint8List? bestCropBytes,
   }) {
     return SweepSector(
       index: index,
@@ -30,26 +69,31 @@ class SweepSector {
       label: label,
       completed: completed ?? this.completed,
       candidateMarkerCount: candidateMarkerCount ?? this.candidateMarkerCount,
+      framesAnalyzed: framesAnalyzed ?? this.framesAnalyzed,
+      cameraProbability: cameraProbability ?? this.cameraProbability,
+      classProbabilities: classProbabilities ?? this.classProbabilities,
+      glareDetected: glareDetected ?? this.glareDetected,
+      bestCropBytes: bestCropBytes ?? this.bestCropBytes,
     );
   }
 }
 
-/// Pure-Dart directional sphere tracker using gyroscope + accelerometer inputs.
+/// Tracks 12 room areas with automatic motion + optical probability scoring.
 class RoomSweepTracker {
   RoomSweepTracker() : sectors = _buildInitialSectors();
 
   static const List<String> _azimuthNames = [
-    'Front (0°)',
-    'Front-Right (60°)',
-    'Back-Right (120°)',
-    'Back (180°)',
-    'Back-Left (240°)',
-    'Front-Left (300°)',
+    'Straight Ahead',
+    'Front Right',
+    'Back Right',
+    'Behind You',
+    'Back Left',
+    'Front Left',
   ];
 
   static const List<String> _elevationNames = [
-    'Upper',
-    'Lower/Eye',
+    'High / Ceiling',
+    'Eye & Desk Level',
   ];
 
   static List<SweepSector> _buildInitialSectors() {
@@ -82,8 +126,8 @@ class RoomSweepTracker {
     pitchDeg = 0.0;
   }
 
-  /// Integrates gyroscope angular rate (rad/s) over [dtSeconds] and updates
-  /// pitch from accelerometer gravity vector when available.
+  /// Integrates motion sensor updates over [dtSeconds] to track which place
+  /// in the room the user is currently pointing at.
   void updateMotion({
     required double gyroZRadPerSec,
     required double dtSeconds,
@@ -91,8 +135,6 @@ class RoomSweepTracker {
     double? accelZ,
   }) {
     final dt = dtSeconds.clamp(0.0, 0.25);
-    // Phone held upright: rotating horizontally turns around Y/Z depending on orientation;
-    // combine yaw smoothly within [0, 360).
     yawDeg = (yawDeg + (gyroZRadPerSec * 180.0 / math.pi) * dt) % 360.0;
     if (yawDeg < 0) yawDeg += 360.0;
 
@@ -112,6 +154,46 @@ class RoomSweepTracker {
     return elev * 6 + az;
   }
 
+  /// Records a frame where no suspicious reflection was found in the current place.
+  void recordClearFrameInCurrentSector({bool glareDetected = false}) {
+    final idx = currentSectorIndex;
+    final s = sectors[idx];
+    sectors[idx] = s.copyWith(
+      completed: true,
+      framesAnalyzed: s.framesAnalyzed + 1,
+      glareDetected: s.glareDetected || glareDetected,
+    );
+  }
+
+  /// Automatically records an optical ML detection and its full class
+  /// probability scores into the current room place.
+  void recordDetectionInCurrentSector(OpticalCandidateResult result) {
+    final idx = currentSectorIndex;
+    final s = sectors[idx];
+    final scores = result.prediction?.classScores ?? const <String, double>{};
+    var camProb = scores[ReflectionClass.cameraLens.rawLabel] ?? 0.0;
+
+    // If broad screen/glass glare was active in this frame, slightly dampen
+    // unconfirmed single-frame spikes so screen glare doesn't dominate.
+    if (result.glareSuppressed && result.features.persistence == null) {
+      camProb = (camProb * 0.85).clamp(0.0, 1.0);
+    }
+
+    final isNewPeak = camProb >= s.cameraProbability;
+    sectors[idx] = s.copyWith(
+      completed: true,
+      candidateMarkerCount:
+          camProb >= 0.25 ? s.candidateMarkerCount + 1 : s.candidateMarkerCount,
+      framesAnalyzed: s.framesAnalyzed + 1,
+      cameraProbability: isNewPeak ? camProb : s.cameraProbability,
+      classProbabilities: isNewPeak && scores.isNotEmpty
+          ? Map<String, double>.from(scores)
+          : s.classProbabilities,
+      glareDetected: s.glareDetected || result.glareSuppressed,
+      bestCropBytes: isNewPeak ? result.cropPngBytes : s.bestCropBytes,
+    );
+  }
+
   void addCandidateMarkerInCurrentSector() {
     final idx = currentSectorIndex;
     final s = sectors[idx];
@@ -125,11 +207,50 @@ class RoomSweepTracker {
 
   double get coveragePercent => (completedCount / sectors.length) * 100.0;
 
+  /// Highest camera-lens probability across all scanned places in the room.
+  double get overallCameraProbability {
+    var peak = 0.0;
+    for (final s in sectors) {
+      if (s.cameraProbability > peak) {
+        peak = s.cameraProbability;
+      }
+    }
+    return peak;
+  }
+
+  /// Plain-English summary of the room's overall camera likelihood.
+  String get overallVerdict {
+    if (completedCount == 0) {
+      return 'Pan slowly around the room to start checking.';
+    }
+    final peak = overallCameraProbability;
+    if (peak >= 0.60) {
+      return 'A spot needs a closer look — check the flagged area below.';
+    }
+    if (peak >= 0.30) {
+      return 'Mild reflection found — worth a quick visual check.';
+    }
+    return 'No strong hidden-camera reflections detected so far.';
+  }
+
+  /// Places sorted by camera probability (highest first), with checked places
+  /// prioritized above unchecked ones.
+  List<SweepSector> get rankedPlaces {
+    final copy = List<SweepSector>.from(sectors);
+    copy.sort((a, b) {
+      final byProb = b.cameraProbability.compareTo(a.cameraProbability);
+      if (byProb != 0) return byProb;
+      if (a.completed != b.completed) return a.completed ? -1 : 1;
+      return a.index.compareTo(b.index);
+    });
+    return copy;
+  }
+
   String get nextIncompleteGuidance {
     final next = sectors.where((s) => !s.completed).toList();
     if (next.isEmpty) {
-      return 'All 12 directional viewing sectors swept.';
+      return 'All 12 room areas checked!';
     }
-    return 'Turn toward ${next.first.label}';
+    return 'Slowly point toward ${next.first.label}';
   }
 }

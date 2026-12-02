@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
@@ -9,7 +10,8 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:spy_sense/core/constants/app_constants.dart';
 import 'package:spy_sense/core/database/spy_sense_database.dart';
 
-/// Generates, saves, lists, and deletes local SpySense PDF inspection reports.
+/// Generates, saves, lists, and deletes simple, layman-friendly SpySense PDF
+/// room check reports (optionally including 1-2 reflection photos).
 class PdfReportService {
   const PdfReportService();
 
@@ -18,170 +20,226 @@ class PdfReportService {
     required List<OpticalObservationRecord> optical,
     required List<DeviceObservationRecord> devices,
     required List<DetectionCandidateRecord> candidates,
+    bool includePhotos = true,
   }) async {
     final doc = pw.Document();
     final modules = _decodeStringList(session.modulesExecutedJson);
-    final wifiObs = devices.where((d) => d.sourceType == 'wifi' || d.sourceType == 'mdns' || d.sourceType == 'ssdp').toList();
+    final wifiObs = devices.where((d) => d.sourceType == 'wifi').toList();
+    final wifiDevices = devices
+        .where(
+          (d) =>
+              d.sourceType == 'wifi_device' ||
+              d.sourceType == 'mdns' ||
+              d.sourceType == 'ssdp',
+        )
+        .toList();
     final bleObs = devices.where((d) => d.sourceType == 'ble').toList();
+
+    final unfamiliarWifi = wifiObs.where((w) => !w.isKnown).toList();
+    final videoWifiDevices = wifiDevices
+        .where((d) => d.securityOrCategory.toLowerCase().contains('video'))
+        .toList();
+    final possibleTrackers = bleObs
+        .where(
+          (b) =>
+              !b.isKnown &&
+              (b.securityOrCategory.toLowerCase().contains('tracker') ||
+                  b.securityOrCategory.toLowerCase().contains('camera')),
+        )
+        .toList();
+
+    final probPct = (_computeSessionProbability(optical, devices) * 100).round();
+    final verdict = probPct >= 50
+        ? 'High Chance - Inspect the flagged spot closely in person.'
+        : (probPct >= 25
+            ? 'Worth Checking - A reflection or unfamiliar gadget stood out.'
+            : 'Low Chance - Nothing strongly suspicious was found.');
+
+    final photoEntries = <({String label, Uint8List bytes})>[];
+    if (includePhotos) {
+      final sortedOpt = List<OpticalObservationRecord>.from(optical)
+        ..sort((a, b) => (b.topScore ?? 0.0).compareTo(a.topScore ?? 0.0));
+      for (final o in sortedOpt) {
+        if (photoEntries.length >= 2) break;
+        final path = o.cropImagePath;
+        if (path != null && path.isNotEmpty) {
+          final f = File(path);
+          if (f.existsSync()) {
+            photoEntries.add((
+              label: '${o.angleLabel} (${_friendlyClass(o.predictedClass)})',
+              bytes: f.readAsBytesSync(),
+            ));
+          }
+        }
+      }
+    }
 
     doc.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(28),
         build: (context) => [
-          pw.Header(
-            level: 0,
+          pw.Text(
+            'SpySense - Room Safety Summary',
+            style: pw.TextStyle(
+              fontSize: 20,
+              fontWeight: pw.FontWeight.bold,
+              color: PdfColors.grey900,
+            ),
+          ),
+          pw.SizedBox(height: 4),
+          pw.Text(
+            'Checked on ${session.startedAt.toLocal().toString().substring(0, 16)}',
+            style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700),
+          ),
+          pw.SizedBox(height: 14),
+          pw.Container(
+            padding: const pw.EdgeInsets.all(14),
+            decoration: pw.BoxDecoration(
+              color: PdfColors.grey100,
+              border: pw.Border.all(color: PdfColors.grey400),
+              borderRadius: pw.BorderRadius.circular(6),
+            ),
             child: pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Text(
-                  'SpySense - Guided Privacy Inspection Report',
+                  'Overall Chance: $probPct%',
                   style: pw.TextStyle(
-                    fontSize: 20,
+                    fontSize: 16,
                     fontWeight: pw.FontWeight.bold,
-                    color: PdfColors.blue900,
+                    color: probPct >= 50
+                        ? PdfColors.red800
+                        : (probPct >= 25 ? PdfColors.amber800 : PdfColors.green800),
                   ),
                 ),
                 pw.SizedBox(height: 4),
-                pw.Text(
-                  AppConstants.tagline,
-                  style: const pw.TextStyle(
-                    fontSize: 11,
-                    color: PdfColors.grey700,
-                  ),
-                ),
+                pw.Text(verdict, style: const pw.TextStyle(fontSize: 11)),
               ],
             ),
           ),
+          if (photoEntries.isNotEmpty) ...[
+            pw.SizedBox(height: 16),
+            pw.Text(
+              'Reflection Photos (${photoEntries.length})',
+              style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
+            ),
+            pw.SizedBox(height: 8),
+            pw.Row(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                for (final entry in photoEntries)
+                  pw.Container(
+                    margin: const pw.EdgeInsets.only(right: 12),
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Image(
+                          pw.MemoryImage(entry.bytes),
+                          width: 110,
+                          height: 110,
+                          fit: pw.BoxFit.cover,
+                        ),
+                        pw.SizedBox(height: 4),
+                        pw.SizedBox(
+                          width: 110,
+                          child: pw.Text(
+                            entry.label,
+                            style: const pw.TextStyle(
+                              fontSize: 9,
+                              color: PdfColors.grey800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ],
+          pw.SizedBox(height: 16),
+          pw.Text(
+            'What Was Checked',
+            style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 6),
+          pw.Bullet(
+            text:
+                'Steps completed: ${modules.isEmpty ? "Basic check" : modules.map(_friendlyModule).join(", ")}',
+          ),
+          pw.Bullet(
+            text:
+                'Room area covered: ${session.roomCoveragePercent.toStringAsFixed(0)}%',
+          ),
+          pw.Bullet(
+            text:
+                'Reflections checked: ${optical.length} spot(s)',
+          ),
+          pw.Bullet(
+            text:
+                'Wi-Fi networks nearby: ${wifiObs.length} total (${unfamiliarWifi.length} unfamiliar)',
+          ),
+          pw.Bullet(
+            text:
+                'Devices connected on your Wi-Fi: ${wifiDevices.length} found (${videoWifiDevices.length} with video/camera streaming cues)',
+          ),
+          pw.Bullet(
+            text:
+                'Bluetooth gadgets nearby: ${bleObs.length} total (${possibleTrackers.length} tracker or camera-like)',
+          ),
+          if (wifiDevices.isNotEmpty) ...[
+            pw.SizedBox(height: 12),
+            pw.Text(
+              'Devices Connected to Your Wi-Fi',
+              style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+            ),
+            pw.SizedBox(height: 4),
+            for (final wd in wifiDevices.take(8))
+              pw.Bullet(text: '${wd.displayName} - ${wd.securityOrCategory}'),
+          ],
+          if (unfamiliarWifi.isNotEmpty) ...[
+            pw.SizedBox(height: 12),
+            pw.Text(
+              'Unfamiliar Wi-Fi Networks Nearby',
+              style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+            ),
+            pw.SizedBox(height: 4),
+            for (final w in unfamiliarWifi.take(6))
+              pw.Bullet(text: w.displayName),
+          ],
+          if (bleObs.isNotEmpty) ...[
+            pw.SizedBox(height: 12),
+            pw.Text(
+              'Nearby Bluetooth Gadgets',
+              style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+            ),
+            pw.SizedBox(height: 4),
+            for (final b in bleObs.take(8))
+              pw.Bullet(
+                text: '${b.displayName} - ${b.securityOrCategory}${b.isKnown ? " (Trusted)" : ""}',
+              ),
+          ],
+          pw.SizedBox(height: 12),
+          pw.Text(
+            'About Recording & Video Data',
+            style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 4),
+          pw.Text(
+            'SpySense checks whether devices on your Wi-Fi advertise video-streaming services or camera ports, and whether nearby Bluetooth gadgets advertise audio, camera, or tracker features. Because Android cannot read or decrypt another device\'s private wireless traffic, SpySense cannot confirm whether a device is actively recording.',
+            style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey800),
+          ),
+          pw.SizedBox(height: 16),
           pw.Container(
             padding: const pw.EdgeInsets.all(10),
             decoration: pw.BoxDecoration(
-              color: PdfColors.amber50,
-              border: pw.Border.all(color: PdfColors.amber700),
-              borderRadius: pw.BorderRadius.circular(6),
+              border: pw.Border.all(color: PdfColors.grey400),
+              borderRadius: pw.BorderRadius.circular(4),
             ),
             child: pw.Text(
-              'DISCLAIMER: ${AppConstants.privacyDisclaimer}',
-              style: pw.TextStyle(
-                fontSize: 10,
-                fontWeight: pw.FontWeight.bold,
-                color: PdfColors.amber900,
-              ),
+              'Note: ${AppConstants.privacyDisclaimer}',
+              style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
             ),
-          ),
-          pw.SizedBox(height: 14),
-          pw.Text(
-            '1. Inspection Metadata',
-            style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
-          ),
-          pw.SizedBox(height: 6),
-          pw.Bullet(text: 'Session ID: ${session.id}'),
-          pw.Bullet(text: 'Inspection Date: ${session.startedAt.toLocal().toIso8601String()}'),
-          pw.Bullet(text: 'Duration: ${session.durationSeconds} seconds'),
-          pw.Bullet(text: 'Phone Model: ${session.phoneModel}'),
-          pw.Bullet(text: 'Android Version: ${session.androidVersion}'),
-          pw.Bullet(
-            text: 'Modules Executed: ${modules.isEmpty ? "None recorded" : modules.join(", ")}',
-          ),
-          pw.Bullet(
-            text: 'Room Sweep Coverage: ${session.roomCoveragePercent.toStringAsFixed(0)}%',
-          ),
-          pw.SizedBox(height: 12),
-          pw.Text(
-            '2. Fused Detection Candidates (${candidates.length})',
-            style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
-          ),
-          pw.SizedBox(height: 6),
-          if (candidates.isEmpty)
-            pw.Text('No fused candidates were recorded in this session.')
-          else
-            for (final c in candidates)
-              pw.Container(
-                margin: const pw.EdgeInsets.only(bottom: 8),
-                padding: const pw.EdgeInsets.all(8),
-                decoration: pw.BoxDecoration(
-                  border: pw.Border.all(color: PdfColors.grey400),
-                  borderRadius: pw.BorderRadius.circular(4),
-                ),
-                child: pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    pw.Text(
-                      '[${c.attentionLevel.toUpperCase()} ATTENTION] ${c.title}',
-                      style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-                    ),
-                    pw.Text(c.explanation, style: const pw.TextStyle(fontSize: 10)),
-                    pw.Text(
-                      'Supporting Evidence: ${_decodeStringList(c.supportingEvidenceJson).join(" | ")}',
-                      style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey800),
-                    ),
-                    pw.Text(
-                      'Uncertainty: ${c.uncertaintyNotes}',
-                      style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
-                    ),
-                  ],
-                ),
-              ),
-          pw.SizedBox(height: 12),
-          pw.Text(
-            '3. Optical Observations (${optical.length})',
-            style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
-          ),
-          pw.SizedBox(height: 4),
-          if (optical.isEmpty)
-            pw.Text('No optical observations recorded.')
-          else
-            for (final o in optical)
-              pw.Bullet(
-                text: '${o.id} | ${o.angleLabel} | Class: ${o.predictedClass ?? "Unavailable"} '
-                    '(Uncalibrated score: ${o.topScore != null ? (o.topScore! * 100).toStringAsFixed(1) : "N/A"}%) | '
-                    'Area=${o.glintArea.toStringAsFixed(1)}, Circ=${o.glintCircularity.toStringAsFixed(2)}',
-              ),
-          pw.SizedBox(height: 10),
-          pw.Text(
-            '4. Wi-Fi & Local Network Observations (${wifiObs.length})',
-            style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
-          ),
-          pw.SizedBox(height: 4),
-          if (wifiObs.isEmpty)
-            pw.Text('No Wi-Fi or local-network observations recorded.')
-          else
-            for (final w in wifiObs)
-              pw.Bullet(
-                text: '[${w.sourceType.toUpperCase()}] ${w.displayName} (${w.identifier}) | '
-                    'RSSI: ${w.rssi ?? "N/A"} dBm | Known: ${w.isKnown ? "Yes" : "No"}',
-              ),
-          pw.SizedBox(height: 10),
-          pw.Text(
-            '5. Bluetooth LE Observations (${bleObs.length})',
-            style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
-          ),
-          pw.SizedBox(height: 4),
-          if (bleObs.isEmpty)
-            pw.Text('No BLE observations recorded.')
-          else
-            for (final b in bleObs)
-              pw.Bullet(
-                text: '${b.displayName} (${b.identifier}) | RSSI: ${b.rssi ?? "N/A"} dBm | '
-                    'Tag: ${b.securityOrCategory} | Known: ${b.isKnown ? "Yes" : "No"}',
-              ),
-          pw.SizedBox(height: 12),
-          pw.Text(
-            '6. Recommended Manual Checks & Limitations',
-            style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
-          ),
-          pw.SizedBox(height: 4),
-          pw.Bullet(
-            text: 'Physically inspect any High/Medium optical Camera Lens candidates at close range with direct lighting.',
-          ),
-          pw.Bullet(
-            text: 'Verify unknown Wi-Fi APs or BLE devices against legitimate household/venue equipment before drawing conclusions.',
-          ),
-          pw.Bullet(
-            text: 'Inspect unpowered, wired, SD-card-only, or behind-glass surfaces manually because passive/offline hardware cannot be detected over RF.',
-          ),
-          pw.Bullet(
-            text: 'No inspection outcome certifies a room as completely free of surveillance hardware.',
           ),
         ],
       ),
@@ -190,43 +248,106 @@ class PdfReportService {
     return doc.save();
   }
 
+  double _computeSessionProbability(
+    List<OpticalObservationRecord> optical,
+    List<DeviceObservationRecord> devices,
+  ) {
+    var peak = 0.0;
+    for (final o in optical) {
+      double cam = 0.0;
+      try {
+        final decoded = jsonDecode(o.classScoresJson) as Map<String, dynamic>;
+        cam = (decoded['camera_lens'] as num?)?.toDouble() ?? 0.0;
+      } catch (_) {}
+      if (o.predictedClass == 'camera_lens' && o.topScore != null) {
+        cam = math.max(cam, o.topScore!);
+      }
+      if (cam > peak) peak = cam;
+    }
+    final hasTracker = devices.any(
+      (d) =>
+          !d.isKnown &&
+          d.sourceType == 'ble' &&
+          d.securityOrCategory.toLowerCase().contains('tracker'),
+    );
+    if (hasTracker) {
+      peak = math.max(peak, 0.35);
+    }
+    return peak.clamp(0.0, 1.0);
+  }
+
+  String _friendlyModule(String raw) {
+    switch (raw) {
+      case 'room_sweep':
+        return 'Room Sweep';
+      case 'optical':
+        return 'Close-Up Lens Check';
+      case 'wifi':
+        return 'Wi-Fi Check';
+      case 'ble':
+        return 'Bluetooth Check';
+      default:
+        return raw;
+    }
+  }
+
+  String _friendlyClass(String? raw) {
+    switch (raw) {
+      case 'camera_lens':
+        return 'Possible Camera';
+      case 'glass_bead':
+        return 'Glass / Decor';
+      case 'led':
+        return 'Indicator Light';
+      case 'metal':
+        return 'Metal / Screw';
+      case 'mirror':
+        return 'Mirror / Screen';
+      default:
+        return 'Reflection';
+    }
+  }
+
   Future<File> saveReportToLocalStorage({
     required ScanSessionRecord session,
     required Uint8List bytes,
   }) async {
-    final dir = await _reportsDirectory();
-    final filename = 'spysense_report_${session.id.substring(0, 8)}.pdf';
-    final file = File(p.join(dir.path, filename));
-    return file.writeAsBytes(bytes, flush: true);
+    final dir = await getApplicationDocumentsDirectory();
+    final reportsDir = Directory(p.join(dir.path, 'reports'));
+    if (!reportsDir.existsSync()) {
+      reportsDir.createSync(recursive: true);
+    }
+    final file = File(
+      p.join(reportsDir.path, 'spysense_report_${session.id.substring(0, 8)}.pdf'),
+    );
+    await file.writeAsBytes(bytes, flush: true);
+    return file;
   }
 
   Future<List<File>> listSavedReports() async {
-    final dir = await _reportsDirectory();
-    if (!dir.existsSync()) return const [];
-    return dir
+    final dir = await getApplicationDocumentsDirectory();
+    final reportsDir = Directory(p.join(dir.path, 'reports'));
+    if (!reportsDir.existsSync()) {
+      return const [];
+    }
+    final files = reportsDir
         .listSync()
         .whereType<File>()
         .where((f) => f.path.toLowerCase().endsWith('.pdf'))
         .toList()
       ..sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
+    return files;
   }
 
-  Future<Directory> _reportsDirectory() async {
-    final appDir = await getApplicationDocumentsDirectory();
-    final dir = Directory(p.join(appDir.path, 'reports'));
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
-    }
-    return dir;
-  }
-
-  List<String> _decodeStringList(String raw) {
+  List<String> _decodeStringList(String rawJson) {
     try {
-      final decoded = jsonDecode(raw);
-      if (decoded is List) {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is List<dynamic>) {
         return decoded.map((e) => e.toString()).toList(growable: false);
       }
-    } catch (_) {}
-    return const [];
+      return const [];
+    } catch (_) {
+      return const [];
+    }
   }
 }

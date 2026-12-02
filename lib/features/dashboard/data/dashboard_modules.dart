@@ -29,154 +29,141 @@ class DashboardModules {
 
   static const List<InspectionModule> scanModules = [
     InspectionModule(
-      id: 'optical',
-      title: 'Optical Scan',
-      subtitle: 'Camera, torch & ML reflection classifier',
-      route: SpySenseRoutes.optical,
-      icon: Icons.camera_alt_outlined,
-      accentColor: SpySenseColors.cyanHighlight,
-      phaseLabel: 'CV + ML',
-      readiness: ModuleReadiness.ready,
-      plannedCapabilities: [
-        'Live camera preview with flashlight toggle',
-        'Multi-frame capture & image quality check',
-        'Dart-based 8-feature extraction & best_model.joblib classification',
-        'Guided multi-angle inspection prompts',
-      ],
-      honestLimitations:
-          'Not every bright reflection is a camera lens (mirrors, screws, LEDs, '
-          'and polished metal also reflect light). Manual exposure and torch '
-          'timing depend on Flutter camera plugin and device support.',
-    ),
-    InspectionModule(
-      id: 'wifi',
-      title: 'Wi-Fi Scanner',
-      subtitle: 'Access points, network info & authorised discovery',
-      route: SpySenseRoutes.wifi,
-      icon: Icons.wifi_tethering_rounded,
-      accentColor: SpySenseColors.electricBlue,
-      phaseLabel: 'AP + LAN',
-      readiness: ModuleReadiness.ready,
-      plannedCapabilities: [
-        'Nearby access-point listing (SSID, BSSID, RSSI, frequency, security)',
-        'Connected network overview & baseline comparison',
-        'Authorised local discovery (mDNS / DNS-SD / SSDP) with consent',
-      ],
-      honestLimitations:
-          'Android OS throttles Wi-Fi scans and restricts access-point details '
-          'without location/nearby Wi-Fi permissions. Packet sniffing, monitor '
-          'mode, and unauthorised scanning are intentionally not supported.',
-    ),
-    InspectionModule(
-      id: 'bluetooth',
-      title: 'Bluetooth Scanner',
-      subtitle: 'BLE advertising devices & evidence-based cues',
-      route: SpySenseRoutes.bluetooth,
-      icon: Icons.bluetooth_searching_rounded,
-      accentColor: SpySenseColors.violetSoft,
-      phaseLabel: 'BLE',
-      readiness: ModuleReadiness.ready,
-      plannedCapabilities: [
-        'BLE scan for advertising names, RSSI, service UUIDs, and manufacturer data',
-        'Evidence-backed tags (Audio candidate, Wearable, Tracker-like, Unknown)',
-        'Baseline comparison with unknown-device preservation',
-      ],
-      honestLimitations:
-          'Only actively advertising BLE devices can be observed. Exact physical '
-          'distance cannot be inferred from RSSI alone.',
-    ),
-    InspectionModule(
       id: 'room_sweep',
       title: 'Room Sweep',
-      subtitle: 'Motion-guided directional coverage tracking',
+      subtitle: 'Auto-scan every corner with probability scores',
       route: SpySenseRoutes.roomSweep,
       icon: Icons.threesixty_rounded,
       accentColor: SpySenseColors.statusSuccess,
-      phaseLabel: '12 Sectors',
+      phaseLabel: 'Auto Scan',
       readiness: ModuleReadiness.ready,
       plannedCapabilities: [
-        'Accelerometer, gyroscope, and magnetometer tracking via sensors_plus',
-        'Viewing sphere divided into directional inspection sectors',
-        'Live coverage progress and manual candidate direction markers',
+        'Automatic camera + flashlight detection as you pan around',
+        'Scores all 12 room areas by hidden-camera likelihood',
+        'Smart glare filtering for TVs, mirrors, and glass',
       ],
       honestLimitations:
-          'Device orientation sensors drift over time and cannot determine '
-          'exact room coordinates or distances on their own.',
+          'Phone motion sensors help map room areas, though they do not measure exact distance.',
+    ),
+    InspectionModule(
+      id: 'optical',
+      title: 'Lens Finder',
+      subtitle: 'Check a specific spot closely with your flashlight',
+      route: SpySenseRoutes.optical,
+      icon: Icons.camera_alt_outlined,
+      accentColor: SpySenseColors.cyanHighlight,
+      phaseLabel: 'Camera',
+      readiness: ModuleReadiness.ready,
+      plannedCapabilities: [
+        'Live camera preview with flashlight toggle',
+        'Smart brightness & glare normalization',
+        'Shows probability scores for lenses, glass, lights, and metal',
+      ],
+      honestLimitations:
+          'Mirrors, screws, indicator lights, and glossy metal can also reflect light. Always look closely at any flagged spot.',
+    ),
+    InspectionModule(
+      id: 'wifi',
+      title: 'Wi-Fi Check',
+      subtitle: 'See nearby networks and connected devices',
+      route: SpySenseRoutes.wifi,
+      icon: Icons.wifi_tethering_rounded,
+      accentColor: SpySenseColors.electricBlue,
+      phaseLabel: 'Network',
+      readiness: ModuleReadiness.ready,
+      plannedCapabilities: [
+        'List nearby Wi-Fi networks and signal strength',
+        'Save your trusted networks for quick comparison',
+        'Check smart devices on your current Wi-Fi with permission',
+      ],
+      honestLimitations:
+          'Android requires Location to be turned on to scan nearby Wi-Fi networks.',
+    ),
+    InspectionModule(
+      id: 'bluetooth',
+      title: 'Bluetooth Check',
+      subtitle: 'Find nearby trackers and wireless gadgets',
+      route: SpySenseRoutes.bluetooth,
+      icon: Icons.bluetooth_searching_rounded,
+      accentColor: SpySenseColors.violetSoft,
+      phaseLabel: 'Nearby',
+      readiness: ModuleReadiness.ready,
+      plannedCapabilities: [
+        'Find nearby active Bluetooth trackers, audio, and wearables',
+        'Simple distance hints (Very Close, Nearby, Far Away)',
+        'Save your own gadgets as Trusted',
+      ],
+      honestLimitations:
+          'Only gadgets actively broadcasting Bluetooth signals can be seen.',
     ),
   ];
 
   static const List<InspectionModule> managementModules = [
     InspectionModule(
       id: 'known_devices',
-      title: 'Known Devices',
-      subtitle: 'Location profiles & scan baselines',
+      title: 'Trusted Devices',
+      subtitle: 'Save your own phones, routers & gadgets',
       route: SpySenseRoutes.knownDevices,
       icon: Icons.devices_other_rounded,
       accentColor: SpySenseColors.statusNeutral,
-      phaseLabel: 'Baselines',
+      phaseLabel: 'Saved',
       readiness: ModuleReadiness.ready,
       plannedCapabilities: [
-        'Create and delete location profiles',
-        'Save baselines and mark trusted devices with notes',
-        'Highlight newly observed devices without assuming threats',
+        'Create room or travel profiles',
+        'Save trusted Wi-Fi and Bluetooth devices',
+        'Spot unfamiliar devices faster',
       ],
       honestLimitations:
-          'Randomized MAC addresses in modern phones and IoT devices can make '
-          'an already-known device appear as a new observation.',
+          'Some modern devices change their privacy ID periodically.',
     ),
     InspectionModule(
       id: 'reports',
-      title: 'Previous Reports',
-      subtitle: 'Local PDF reports & inspection history',
+      title: 'Past Checks',
+      subtitle: 'Saved summaries & printable reports',
       route: SpySenseRoutes.reports,
       icon: Icons.description_outlined,
       accentColor: SpySenseColors.statusWarning,
-      phaseLabel: 'PDF + DB',
+      phaseLabel: 'History',
       readiness: ModuleReadiness.ready,
       plannedCapabilities: [
-        'On-device SQLite/Drift inspection history',
-        'PDF generation with attention levels, uncertainty, and coverage',
-        'Local preview, share, and deletion',
+        'View past room check history',
+        'Create and share a PDF summary',
+        'Delete saved reports anytime',
       ],
       honestLimitations:
-          'Reports document observed signals and manual checks only and never '
-          'certify a room as completely safe.',
+          'Reports record what was checked during the scan and do not guarantee a room is 100% clear.',
     ),
     InspectionModule(
       id: 'research',
-      title: 'Research Mode',
-      subtitle: 'Labelled datasets & CSV / JSON export',
+      title: 'Test Lab',
+      subtitle: 'Save labeled samples & export data',
       route: SpySenseRoutes.research,
       icon: Icons.science_outlined,
       accentColor: SpySenseColors.violetAccent,
-      phaseLabel: 'CSV/JSON',
+      phaseLabel: 'Optional',
       readiness: ModuleReadiness.ready,
       plannedCapabilities: [
-        'Structured capture metadata (angle, lighting, distance, object label)',
-        'Local CSV and JSON dataset export for experimental validation',
-        'Device & Android version metadata logging',
+        'Record test samples for accuracy checks',
+        'Export local data if needed',
       ],
       honestLimitations:
-          'Confidence remains uncalibrated until controlled experimental '
-          'validation datasets are collected and analyzed.',
+          'Intended for testing and validation.',
     ),
     InspectionModule(
       id: 'settings',
       title: 'Settings',
-      subtitle: 'Consent, capabilities & local data wipe',
+      subtitle: 'Permissions & clear saved data',
       route: SpySenseRoutes.settings,
       icon: Icons.tune_rounded,
       accentColor: SpySenseColors.textSecondary,
       phaseLabel: 'Privacy',
       readiness: ModuleReadiness.ready,
       plannedCapabilities: [
-        'Device capability & permission diagnostics',
-        'Authorised local-network discovery consent controls',
-        'One-tap delete-all-local-data control',
+        'Check phone sensor & permission status',
+        'Delete all saved data in one tap',
       ],
       honestLimitations:
-          'No cloud sync or remote backup exists; deleting local data is '
-          'permanent.',
+          'Everything is stored only on your phone — deleting data is permanent.',
     ),
   ];
 

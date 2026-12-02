@@ -20,7 +20,7 @@ class CyberCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(20);
+    final radius = BorderRadius.circular(18);
     final decoration = BoxDecoration(
       color: gradient == null ? SpySenseColors.cardDark : null,
       gradient: gradient,
@@ -29,13 +29,26 @@ class CyberCard extends StatelessWidget {
         color: borderColor ?? SpySenseColors.borderSubtle,
         width: 1,
       ),
+      boxShadow: [
+        BoxShadow(
+          color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+          blurRadius: 12,
+          offset: const Offset(0, 4),
+        ),
+      ],
     );
 
     if (onTap == null) {
       return Container(
         decoration: decoration,
-        padding: padding,
-        child: child,
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: radius,
+          child: Padding(
+            padding: padding,
+            child: child,
+          ),
+        ),
       );
     }
 
@@ -86,13 +99,16 @@ class StatusPill extends StatelessWidget {
             Icon(icon, size: 13, color: color),
             const SizedBox(width: 5),
           ],
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.2,
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.2,
+              ),
             ),
           ),
         ],

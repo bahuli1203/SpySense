@@ -5,7 +5,8 @@ import 'package:image/image.dart' as img;
 import 'package:spy_sense/core/ml/reflection_classifier.dart';
 import 'package:spy_sense/core/ml/reflection_model_types.dart';
 
-/// Result of validating an incoming camera frame before reflection extraction.
+/// Result of validating and normalizing an incoming camera frame before
+/// reflection extraction.
 class OpticalImageQuality {
   const OpticalImageQuality({
     required this.isAcceptable,
@@ -13,6 +14,9 @@ class OpticalImageQuality {
     required this.sharpnessScore,
     required this.qualityScore,
     required this.warnings,
+    this.screenGlareDetected = false,
+    this.glareCoverage = 0.0,
+    this.lightingLabel = 'Good',
   });
 
   final bool isAcceptable;
@@ -20,6 +24,16 @@ class OpticalImageQuality {
   final double sharpnessScore;
   final double qualityScore;
   final List<String> warnings;
+
+  /// True when broad, flat specular bloom (such as a torch reflecting off a
+  /// TV, monitor, mirror, or glass pane) is detected in the frame.
+  final bool screenGlareDetected;
+
+  /// Fraction (0..1) of the frame covered by broad specular glare.
+  final double glareCoverage;
+
+  /// Plain-English lighting summary for the user.
+  final String lightingLabel;
 }
 
 /// Extracted optical glint candidate ready for ML classification and display.
@@ -36,6 +50,7 @@ class OpticalCandidateResult {
     required this.angleLabel,
     required this.torchUsed,
     required this.cameraOrientation,
+    this.glareSuppressed = false,
   });
 
   final String candidateId;
@@ -49,6 +64,10 @@ class OpticalCandidateResult {
   final String angleLabel;
   final bool torchUsed;
   final String cameraOrientation;
+
+  /// Whether broad screen/torch glare was detected and suppressed during
+  /// normalization before scoring this candidate.
+  final bool glareSuppressed;
 }
 
 class _RawGlintRegion {
@@ -79,56 +98,107 @@ class _RawGlintRegion {
   final int maxY;
 }
 
-/// Pure-Dart image quality evaluator and reflection candidate feature extractor.
+class _NormalizedFrameData {
+  const _NormalizedFrameData({
+    required this.rawLuma,
+    required this.normalizedLuma,
+    required this.glareSuppressedLuma,
+    required this.glareCoverage,
+    required this.screenGlareDetected,
+  });
+
+  final Float64List rawLuma;
+  final Float64List normalizedLuma;
+  final Float64List glareSuppressedLuma;
+  final double glareCoverage;
+  final bool screenGlareDetected;
+}
+
+/// Pure-Dart image normalizer, glare/screen-reflection compensator, quality
+/// evaluator, and reflection candidate feature extractor.
 class OpticalFeatureExtractor {
   const OpticalFeatureExtractor();
 
   static const int _analysisWidth = 320;
 
-  /// Evaluates brightness and edge-gradient sharpness of a decoded frame.
+  /// Evaluates brightness, sharpness, and broad screen/torch glare of a decoded frame.
   OpticalImageQuality checkQuality(img.Image frame) {
     final resized = _resizeForAnalysis(frame);
-    final w = resized.width;
-    final h = resized.height;
     final luma = _computeLuminanceGrid(resized);
+    return _checkLumaQuality(
+      luma: luma,
+      width: resized.width,
+      height: resized.height,
+      origWidth: frame.width,
+      origHeight: frame.height,
+    );
+  }
 
+  OpticalImageQuality _checkLumaQuality({
+    required Float64List luma,
+    required int width,
+    required int height,
+    required int origWidth,
+    required int origHeight,
+  }) {
     var sumLuma = 0.0;
     var gradSum = 0.0;
     var gradCount = 0;
+    var flatBrightPixels = 0;
 
-    for (var y = 0; y < h; y++) {
-      for (var x = 0; x < w; x++) {
-        final idx = y * w + x;
+    for (var y = 0; y < height; y++) {
+      for (var x = 0; x < width; x++) {
+        final idx = y * width + x;
         final val = luma[idx];
         sumLuma += val;
-        if (x + 1 < w && y + 1 < h) {
+        if (x + 1 < width && y + 1 < height) {
           final dx = (luma[idx + 1] - val).abs();
-          final dy = (luma[(y + 1) * w + x] - val).abs();
-          gradSum += dx + dy;
+          final dy = (luma[(y + 1) * width + x] - val).abs();
+          final g = dx + dy;
+          gradSum += g;
           gradCount++;
+          if (val >= 220.0 && g < 14.0) {
+            flatBrightPixels++;
+          }
         }
       }
     }
 
-    final meanLuma = sumLuma / (w * h);
+    final totalPixels = width * height;
+    final meanLuma = sumLuma / totalPixels;
     final meanGrad = gradCount > 0 ? gradSum / gradCount : 0.0;
-    final warnings = <String>[];
+    final glareCoverage =
+        gradCount > 0 ? (flatBrightPixels / gradCount).clamp(0.0, 1.0) : 0.0;
+    final screenGlareDetected = glareCoverage >= 0.035;
 
-    if (frame.width < 160 || frame.height < 120) {
-      warnings.add('Low frame resolution (${frame.width}x${frame.height}).');
+    final warnings = <String>[];
+    String lightingLabel = 'Good';
+
+    if (origWidth < 160 || origHeight < 120) {
+      warnings.add('Image resolution is too low to inspect clearly.');
     }
     if (meanLuma < 10.0) {
-      warnings.add('Frame is very dark (mean luma ${meanLuma.toStringAsFixed(1)}).');
+      lightingLabel = 'Too Dark';
+      warnings.add('Too dark — turn on the flashlight or move closer.');
     } else if (meanLuma > 246.0) {
-      warnings.add('Frame is overexposed (mean luma ${meanLuma.toStringAsFixed(1)}).');
+      lightingLabel = 'Too Bright';
+      warnings.add('Too bright — angle slightly away from direct light.');
+    } else if (screenGlareDetected) {
+      lightingLabel = 'Screen Glare';
+      warnings.add(
+        'Screen or glass glare detected — tilt your phone slightly to the side.',
+      );
     }
     if (meanGrad < 3.0) {
-      warnings.add('Low edge sharpness; hold steady or refocus.');
+      warnings.add('Image is blurry — hold steady for a moment.');
     }
 
-    final exposureScore = (1.0 - ((meanLuma - 120.0).abs() / 135.0)).clamp(0.0, 1.0);
+    final exposureScore =
+        (1.0 - ((meanLuma - 120.0).abs() / 135.0)).clamp(0.0, 1.0);
     final sharpNorm = (meanGrad / 24.0).clamp(0.0, 1.0);
-    final qualityScore = (0.45 * exposureScore + 0.55 * sharpNorm).clamp(0.0, 1.0);
+    final glarePenalty = screenGlareDetected ? 0.15 : 0.0;
+    final qualityScore =
+        (0.45 * exposureScore + 0.55 * sharpNorm - glarePenalty).clamp(0.0, 1.0);
 
     return OpticalImageQuality(
       isAcceptable: warnings.isEmpty,
@@ -136,11 +206,217 @@ class OpticalFeatureExtractor {
       sharpnessScore: sharpNorm,
       qualityScore: qualityScore,
       warnings: warnings,
+      screenGlareDetected: screenGlareDetected,
+      glareCoverage: glareCoverage,
+      lightingLabel: lightingLabel,
+    );
+  }
+
+  /// Normalizes frame luminance (robust percentile stretch) and suppresses broad
+  /// torch/screen glare via integral-image local background subtraction so raw
+  /// exposure shifts do not distort ML features.
+  _NormalizedFrameData _normalizeFrame(
+    Float64List rawLuma,
+    int width,
+    int height,
+  ) {
+    final n = rawLuma.length;
+    if (n == 0) {
+      return _NormalizedFrameData(
+        rawLuma: rawLuma,
+        normalizedLuma: rawLuma,
+        glareSuppressedLuma: rawLuma,
+        glareCoverage: 0.0,
+        screenGlareDetected: false,
+      );
+    }
+
+    // Build a 256-bin histogram for O(N) percentile calculation.
+    final hist = Int32List(256);
+    for (var i = 0; i < n; i++) {
+      final bin = rawLuma[i].round().clamp(0, 255);
+      hist[bin]++;
+    }
+
+    final lowTarget = (n * 0.02).round();
+    final highTarget = (n * 0.98).round();
+    var cum = 0;
+    var pLow = 0;
+    var pHigh = 255;
+    var foundLow = false;
+    for (var b = 0; b < 256; b++) {
+      cum += hist[b];
+      if (!foundLow && cum >= lowTarget) {
+        pLow = b;
+        foundLow = true;
+      }
+      if (cum >= highTarget) {
+        pHigh = b;
+        break;
+      }
+    }
+
+    // Keep a minimum denominator so uniform pitch-dark frames don't blow up noise.
+    final span = math.max(64.0, (pHigh - pLow).toDouble());
+    final normalized = Float64List(n);
+    for (var i = 0; i < n; i++) {
+      normalized[i] = (((rawLuma[i] - pLow) / span) * 255.0).clamp(0.0, 255.0);
+    }
+
+    // Compute local mean illumination using a fast summed-area table (radius = 16 px)
+    // to separate broad screen/wall torch glare from compact lens glints.
+    final localMean = _boxMean(normalized, width, height, radius: 16);
+    final glareSuppressed = Float64List(n);
+    var broadGlarePixels = 0;
+
+    for (var i = 0; i < n; i++) {
+      final bg = localMean[i];
+      // Preserve true bright peak when local background is moderate, but subtract
+      // broad specular wash where local background itself is very bright.
+      final glareExcess = math.max(0.0, bg - 110.0) * 0.85;
+      glareSuppressed[i] = (normalized[i] - glareExcess).clamp(0.0, 255.0);
+      if (rawLuma[i] >= 220.0 && bg >= 175.0) {
+        broadGlarePixels++;
+      }
+    }
+
+    final glareCoverage = (broadGlarePixels / n).clamp(0.0, 1.0);
+    return _NormalizedFrameData(
+      rawLuma: rawLuma,
+      normalizedLuma: normalized,
+      glareSuppressedLuma: glareSuppressed,
+      glareCoverage: glareCoverage,
+      screenGlareDetected: glareCoverage >= 0.035,
+    );
+  }
+
+  /// Fast O(W*H) integral-image box filter for local illumination estimation.
+  Float64List _boxMean(
+    Float64List src,
+    int w,
+    int h, {
+    required int radius,
+  }) {
+    final stride = w + 1;
+    final integral = Float64List((w + 1) * (h + 1));
+    for (var y = 1; y <= h; y++) {
+      var rowSum = 0.0;
+      final srcRow = (y - 1) * w;
+      final intRow = y * stride;
+      final prevRow = (y - 1) * stride;
+      for (var x = 1; x <= w; x++) {
+        rowSum += src[srcRow + (x - 1)];
+        integral[intRow + x] = integral[prevRow + x] + rowSum;
+      }
+    }
+
+    final out = Float64List(w * h);
+    for (var y = 0; y < h; y++) {
+      final y0 = math.max(0, y - radius);
+      final y1 = math.min(h - 1, y + radius);
+      for (var x = 0; x < w; x++) {
+        final x0 = math.max(0, x - radius);
+        final x1 = math.min(w - 1, x + radius);
+        final count = (x1 - x0 + 1) * (y1 - y0 + 1);
+        final sum = integral[(y1 + 1) * stride + (x1 + 1)] -
+            integral[y0 * stride + (x1 + 1)] -
+            integral[(y1 + 1) * stride + x0] +
+            integral[y0 * stride + x0];
+        out[y * w + x] = sum / count;
+      }
+    }
+    return out;
+  }
+
+  /// Fast live-stream analyzer that works directly on a grayscale/Y-plane buffer
+  /// (e.g. from `CameraImage`) without JPEG encoding/decoding overhead.
+  OpticalCandidateResult? analyzeLiveLumaFrame({
+    required Uint8List yPlaneBytes,
+    required int width,
+    required int height,
+    required int rowStride,
+    ReflectionClassifier? classifier,
+    required String angleLabel,
+    required bool torchUsed,
+    required String cameraOrientation,
+    double? motionMagnitude,
+  }) {
+    if (width < 32 || height < 32 || yPlaneBytes.isEmpty) {
+      return null;
+    }
+
+    // Downsample directly into the 320px analysis grid.
+    final targetW = math.min(_analysisWidth, width);
+    final scale = width / targetW;
+    final targetH = math.max(24, (height / scale).round());
+    final rawLuma = Float64List(targetW * targetH);
+
+    for (var ty = 0; ty < targetH; ty++) {
+      final sy = math.min(height - 1, (ty * scale).floor());
+      final rowOffset = sy * rowStride;
+      for (var tx = 0; tx < targetW; tx++) {
+        final sx = math.min(width - 1, (tx * scale).floor());
+        final idx = rowOffset + sx;
+        rawLuma[ty * targetW + tx] =
+            idx < yPlaneBytes.length ? yPlaneBytes[idx].toDouble() : 0.0;
+      }
+    }
+
+    final quality = _checkLumaQuality(
+      luma: rawLuma,
+      width: targetW,
+      height: targetH,
+      origWidth: width,
+      origHeight: height,
+    );
+    final norm = _normalizeFrame(rawLuma, targetW, targetH);
+    final regions = _extractRegionsFromNormalized(
+      norm,
+      targetW,
+      targetH,
+    );
+    if (regions.isEmpty) {
+      return null;
+    }
+
+    final region = regions.first;
+    final features = ReflectionFeatureVector(
+      brightnessDiff: region.brightnessDiff,
+      glintArea: region.area,
+      glintCircularity: region.circularity,
+      glintAspectRatio: region.aspectRatio,
+      glintIntensity: region.meanIntensity,
+      persistence: null,
+      angleConsistency: null,
+      motionMagnitude: motionMagnitude,
+    );
+    final prediction = classifier?.predict(features);
+    final cropPng = _cropFromLumaPng(
+      rawLuma,
+      targetW,
+      targetH,
+      region,
+    );
+
+    return OpticalCandidateResult(
+      candidateId: 'LIVE-${DateTime.now().millisecondsSinceEpoch}',
+      features: features,
+      prediction: prediction,
+      quality: quality,
+      centerXNorm: (region.cx / targetW).clamp(0.0, 1.0),
+      centerYNorm: (region.cy / targetH).clamp(0.0, 1.0),
+      cropPngBytes: cropPng,
+      capturedAt: DateTime.now(),
+      angleLabel: angleLabel,
+      torchUsed: torchUsed,
+      cameraOrientation: cameraOrientation,
+      glareSuppressed: norm.screenGlareDetected,
     );
   }
 
   /// Extracts and classifies reflection candidates from one or more encoded
-  /// image frames, optionally comparing against a torch-OFF reference frame.
+  /// image frames, normalizing each frame and optionally comparing against a
+  /// normalized torch-OFF reference frame.
   Future<List<OpticalCandidateResult>> analyzeBurst({
     required List<Uint8List> frameBytesList,
     Uint8List? torchOffReferenceBytes,
@@ -167,12 +443,17 @@ class OpticalFeatureExtractor {
     }
 
     img.Image? offRefResized;
-    Float64List? offRefLuma;
+    Float64List? offRefNormalizedLuma;
     if (torchOffReferenceBytes != null) {
       final offDecoded = img.decodeImage(torchOffReferenceBytes);
       if (offDecoded != null) {
         offRefResized = _resizeForAnalysis(offDecoded);
-        offRefLuma = _computeLuminanceGrid(offRefResized);
+        final offRaw = _computeLuminanceGrid(offRefResized);
+        offRefNormalizedLuma = _normalizeFrame(
+          offRaw,
+          offRefResized.width,
+          offRefResized.height,
+        ).glareSuppressedLuma;
       }
     }
 
@@ -180,13 +461,22 @@ class OpticalFeatureExtractor {
     final quality = checkQuality(primaryFrame);
     final primaryResized = _resizeForAnalysis(primaryFrame);
     final perFrameRegions = <List<_RawGlintRegion>>[];
+    var anyGlareSuppressed = quality.screenGlareDetected;
 
     for (var fIdx = 0; fIdx < decodedFrames.length; fIdx++) {
-      final resized = fIdx == 0 ? primaryResized : _resizeForAnalysis(decodedFrames[fIdx]);
+      final resized =
+          fIdx == 0 ? primaryResized : _resizeForAnalysis(decodedFrames[fIdx]);
+      final rawLuma = _computeLuminanceGrid(resized);
+      final norm = _normalizeFrame(rawLuma, resized.width, resized.height);
+      if (norm.screenGlareDetected) {
+        anyGlareSuppressed = true;
+      }
       perFrameRegions.add(
-        _extractRegions(
-          resized,
-          offRefLuma: fIdx == 0 ? offRefLuma : null,
+        _extractRegionsFromNormalized(
+          norm,
+          resized.width,
+          resized.height,
+          offRefLuma: fIdx == 0 ? offRefNormalizedLuma : null,
           offW: offRefResized?.width,
           offH: offRefResized?.height,
         ),
@@ -235,7 +525,8 @@ class OpticalFeatureExtractor {
         if (circularities.length >= 2) {
           final circStd = _stdDev(circularities);
           final contrastStd = _stdDev(contrasts) / 100.0;
-          angleConsistency = (1.0 - (circStd + contrastStd * 0.5)).clamp(0.0, 1.0);
+          angleConsistency =
+              (1.0 - (circStd + contrastStd * 0.5)).clamp(0.0, 1.0);
         }
       }
 
@@ -271,6 +562,7 @@ class OpticalFeatureExtractor {
           angleLabel: angleLabel,
           torchUsed: torchUsed,
           cameraOrientation: cameraOrientation,
+          glareSuppressed: anyGlareSuppressed,
         ),
       );
     }
@@ -298,15 +590,15 @@ class OpticalFeatureExtractor {
     return out;
   }
 
-  List<_RawGlintRegion> _extractRegions(
-    img.Image image, {
+  List<_RawGlintRegion> _extractRegionsFromNormalized(
+    _NormalizedFrameData norm,
+    int w,
+    int h, {
     Float64List? offRefLuma,
     int? offW,
     int? offH,
   }) {
-    final w = image.width;
-    final h = image.height;
-    final luma = _computeLuminanceGrid(image);
+    final luma = norm.glareSuppressedLuma;
 
     var sum = 0.0;
     for (final v in luma) {
@@ -378,6 +670,7 @@ class OpticalFeatureExtractor {
           if (isBoundary) boundary++;
         }
 
+        // Reject broad screen/lamp glare (> 500 px) and single-pixel noise (< 2 px).
         if (area < 2 || area > 500) continue;
 
         final meanInt = sumIntensity / area;
@@ -478,8 +771,10 @@ class OpticalFeatureExtractor {
 
     final left = math.max(0, (region.minX * scaleX).round() - padX);
     final top = math.max(0, (region.minY * scaleY).round() - padY);
-    final right = math.min(original.width - 1, (region.maxX * scaleX).round() + padX);
-    final bottom = math.min(original.height - 1, (region.maxY * scaleY).round() + padY);
+    final right =
+        math.min(original.width - 1, (region.maxX * scaleX).round() + padX);
+    final bottom =
+        math.min(original.height - 1, (region.maxY * scaleY).round() + padY);
 
     final cropW = math.max(24, right - left + 1);
     final cropH = math.max(24, bottom - top + 1);
@@ -491,6 +786,32 @@ class OpticalFeatureExtractor {
       height: math.min(cropH, original.height - top),
     );
     final thumb = img.copyResize(cropped, width: 96);
+    return Uint8List.fromList(img.encodePng(thumb));
+  }
+
+  Uint8List _cropFromLumaPng(
+    Float64List luma,
+    int w,
+    int h,
+    _RawGlintRegion region,
+  ) {
+    final left = math.max(0, region.minX - 18);
+    final top = math.max(0, region.minY - 18);
+    final right = math.min(w - 1, region.maxX + 18);
+    final bottom = math.min(h - 1, region.maxY + 18);
+    final cropW = math.max(16, right - left + 1);
+    final cropH = math.max(16, bottom - top + 1);
+
+    final out = img.Image(width: cropW, height: cropH);
+    for (var y = 0; y < cropH; y++) {
+      final sy = math.min(h - 1, top + y);
+      for (var x = 0; x < cropW; x++) {
+        final sx = math.min(w - 1, left + x);
+        final v = luma[sy * w + sx].round().clamp(0, 255);
+        out.setPixelRgb(x, y, v, v, v);
+      }
+    }
+    final thumb = img.copyResize(out, width: 96);
     return Uint8List.fromList(img.encodePng(thumb));
   }
 

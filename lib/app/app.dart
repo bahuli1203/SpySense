@@ -15,7 +15,7 @@ class SpySenseApp extends ConsumerWidget {
     return MaterialApp.router(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
-      theme: SpySenseTheme.dark(),
+      theme: SpySenseTheme.light(),
       routerConfig: router,
     );
   }

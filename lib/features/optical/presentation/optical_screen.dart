@@ -37,10 +37,10 @@ class OpticalScreen extends ConsumerStatefulWidget {
 
 class _OpticalScreenState extends ConsumerState<OpticalScreen> {
   static const List<String> _angleSteps = [
-    'Center / Straight-on (0°)',
-    'Angled Left (~25°)',
-    'Angled Right (~25°)',
-    'Elevated / Low Angle (~20°)',
+    'Straight Ahead',
+    'Slightly Left',
+    'Slightly Right',
+    'From Above / Below',
   ];
 
   CameraController? _cameraController;
@@ -341,11 +341,11 @@ class _OpticalScreenState extends ConsumerState<OpticalScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Optical Inspection'),
+        title: const Text('Lens Finder'),
         actions: [
           if (_cameraController != null && _torchSupported)
             IconButton(
-              tooltip: _torchOn ? 'Turn Torch Off' : 'Turn Torch On',
+              tooltip: _torchOn ? 'Turn Flashlight Off' : 'Turn Flashlight On',
               onPressed: _toggleTorch,
               icon: Icon(
                 _torchOn ? Icons.flashlight_on_rounded : Icons.flashlight_off_rounded,
@@ -369,7 +369,7 @@ class _OpticalScreenState extends ConsumerState<OpticalScreen> {
                     Icon(
                       model == null
                           ? Icons.warning_amber_rounded
-                          : Icons.psychology_outlined,
+                          : Icons.auto_awesome_rounded,
                       color: model == null
                           ? SpySenseColors.statusAttention
                           : SpySenseColors.cyanHighlight,
@@ -378,8 +378,8 @@ class _OpticalScreenState extends ConsumerState<OpticalScreen> {
                     Expanded(
                       child: Text(
                         model == null
-                            ? 'Optical ML classification is unavailable. Feature extraction still runs without fabricated predictions.'
-                            : 'ML Classifier Loaded: best_model.joblib (${model.treeCount} trees, 5 classes). Scores are uncalibrated.',
+                            ? 'Smart lens scoring is currently unavailable on this device.'
+                            : 'Smart Lens Scanner Ready — brightness & screen glare are automatically adjusted.',
                         style: textTheme.bodySmall?.copyWith(
                           color: SpySenseColors.textSecondary,
                         ),
@@ -409,7 +409,7 @@ class _OpticalScreenState extends ConsumerState<OpticalScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Guided Angle ${_angleStepIndex + 1}/${_angleSteps.length}: ${_angleSteps[_angleStepIndex]}',
+                          'Step ${_angleStepIndex + 1} of ${_angleSteps.length}: ${_angleSteps[_angleStepIndex]}',
                           style: textTheme.titleMedium,
                         ),
                       ),
@@ -417,8 +417,8 @@ class _OpticalScreenState extends ConsumerState<OpticalScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Sweep slowly across vents, smoke detectors, frames, and mirrors. '
-                    'Multi-frame flash comparison helps measure persistence and brightness delta.',
+                    'Point slowly at vents, smoke detectors, picture frames, clocks, or mirrors. '
+                    'Deep Check compares a flash photo with a normal photo to spot hidden lenses.',
                     style: textTheme.bodySmall,
                   ),
                   const SizedBox(height: 12),
@@ -441,7 +441,7 @@ class _OpticalScreenState extends ConsumerState<OpticalScreen> {
                                 )
                               : const Icon(Icons.burst_mode_rounded, size: 18),
                           label: Text(
-                            _capturing ? 'Analyzing...' : 'Multi-Frame Scan',
+                            _capturing ? 'Checking...' : 'Deep Check (Flash)',
                           ),
                         ),
                       ),
@@ -453,7 +453,7 @@ class _OpticalScreenState extends ConsumerState<OpticalScreen> {
                               : () => _captureBurstAndClassify(
                                   burstWithFlashDiff: false),
                           icon: const Icon(Icons.camera_rounded, size: 18),
-                          label: const Text('Single Frame'),
+                          label: const Text('Quick Photo'),
                         ),
                       ),
                     ],
@@ -469,8 +469,8 @@ class _OpticalScreenState extends ConsumerState<OpticalScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Last Frame Quality: ${(_lastQuality!.qualityScore * 100).toStringAsFixed(0)}% '
-                      '(Luma ${_lastQuality!.meanBrightness.toStringAsFixed(1)})',
+                      'Lighting: ${_lastQuality!.lightingLabel} • '
+                      'Clarity ${(_lastQuality!.qualityScore * 100).round()}%',
                       style: textTheme.titleMedium?.copyWith(fontSize: 14),
                     ),
                     if (_lastQuality!.warnings.isNotEmpty) ...[
@@ -488,14 +488,14 @@ class _OpticalScreenState extends ConsumerState<OpticalScreen> {
             ],
             const SizedBox(height: 16),
             Text(
-              'Extracted Candidates (${_candidates.length})',
+              'Spotted Reflections (${_candidates.length})',
               style: textTheme.titleLarge?.copyWith(fontSize: 18),
             ),
             const SizedBox(height: 10),
             if (_candidates.isEmpty)
               const CyberCard(
                 child: Text(
-                  'No reflection candidates analyzed yet. Point the camera at a suspect surface and capture a frame.',
+                  'No reflections checked yet. Point the camera at a spot you want to inspect and tap Deep Check.',
                 ),
               )
             else
@@ -580,9 +580,9 @@ class _OpticalScreenState extends ConsumerState<OpticalScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             color: Colors.black54,
             child: Text(
-              'Torch: ${_torchSupported ? (_torchOn ? "ON" : "OFF") : "Unsupported"} • '
-              'Orientation: $_latestOrientation',
-              style: const TextStyle(fontSize: 11, color: Colors.white),
+              'Flashlight: ${_torchSupported ? (_torchOn ? "On" : "Off") : "Not available"} • '
+              'Angle: ${_angleSteps[_angleStepIndex]}',
+              style: const TextStyle(fontSize: 12, color: Colors.white),
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -612,12 +612,28 @@ class _CandidateResultCard extends StatelessWidget {
     }
   }
 
+  String _friendlyClassName(String raw) {
+    switch (raw) {
+      case 'camera_lens':
+        return 'Hidden Camera';
+      case 'glass_bead':
+        return 'Glass / Decor';
+      case 'led':
+        return 'Indicator Light';
+      case 'metal':
+        return 'Metal / Screw';
+      case 'mirror':
+        return 'Mirror / Screen';
+      default:
+        return raw;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final pred = candidate.prediction;
     final color = _classColor(pred?.predictedClass);
-    final featMap = candidate.features.toNamedMap();
 
     return CyberCard(
       borderColor: color.withValues(alpha: 0.45),
@@ -642,18 +658,15 @@ class _CandidateResultCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      pred?.predictedClass.guidanceLabel ??
-                          'Unclassified Reflection (ML unavailable)',
+                      pred == null
+                          ? 'Reflection Spotted'
+                          : 'Most Likely: ${_friendlyClassName(pred.predictedClass.rawLabel)}',
                       style: textTheme.titleMedium?.copyWith(color: color),
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'ID: ${candidate.candidateId}',
-                      style: textTheme.bodySmall,
-                    ),
-                    Text(
                       'Angle: ${candidate.angleLabel} • '
-                      'Captured: ${candidate.capturedAt.toLocal().toIso8601String().substring(11, 19)}',
+                      '${candidate.capturedAt.toLocal().toIso8601String().substring(11, 19)}',
                       style: textTheme.bodySmall,
                     ),
                   ],
@@ -668,46 +681,80 @@ class _CandidateResultCard extends StatelessWidget {
             children: [
               if (pred != null)
                 StatusPill(
-                  label:
-                      'Uncalibrated RF Score: ${(pred.topScore * 100).toStringAsFixed(1)}%',
+                  label: 'Top Match: ${(pred.topScore * 100).round()}%',
                   color: color,
                 ),
               StatusPill(
-                label: candidate.torchUsed ? 'Torch Assisted' : 'Ambient Frame',
+                label: candidate.torchUsed ? 'Flash Used' : 'Room Light',
                 color: SpySenseColors.electricBlue,
               ),
-              if (pred != null && pred.hadImputedFeatures)
-                StatusPill(
-                  label: 'Imputed: ${pred.imputedFeatures.join(", ")}',
+              if (candidate.glareSuppressed)
+                const StatusPill(
+                  label: 'Glare Filtered',
                   color: SpySenseColors.statusWarning,
                 ),
             ],
           ),
-          const SizedBox(height: 10),
-          Text(
-            'Extracted Features (${candidate.cameraOrientation}):',
-            style: textTheme.bodySmall?.copyWith(
-              color: SpySenseColors.textSecondary,
-              fontWeight: FontWeight.w600,
+          if (pred != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              'All Probabilities',
+              style: textTheme.bodySmall?.copyWith(
+                color: SpySenseColors.textSecondary,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 12,
-            runSpacing: 4,
-            children: [
-              for (final entry in featMap.entries)
-                Text(
-                  '${entry.key}: ${entry.value == null ? "NaN (imputed)" : entry.value!.toStringAsFixed(3)}',
-                  style: textTheme.bodySmall,
+            const SizedBox(height: 6),
+            for (final entry in pred.classScores.entries)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 112,
+                      child: Text(
+                        _friendlyClassName(entry.key),
+                        style: textTheme.bodySmall?.copyWith(
+                          color: SpySenseColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(
+                          value: entry.value.clamp(0.02, 1.0),
+                          minHeight: 6,
+                          backgroundColor: SpySenseColors.navySurface,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            entry.key == 'camera_lens'
+                                ? SpySenseColors.statusAttention
+                                : SpySenseColors.cyanHighlight,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 36,
+                      child: Text(
+                        '${(entry.value * 100).round()}%',
+                        textAlign: TextAlign.right,
+                        style: textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: SpySenseColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-            ],
-          ),
-          const SizedBox(height: 8),
+              ),
+          ],
+          const SizedBox(height: 6),
           Text(
             pred?.predictedClass == ReflectionClass.cameraLens
-                ? 'Limitation: A Camera Lens classification is only an optical indicator; physically inspect the surface and never assume a hidden camera without visual verification.'
-                : 'Limitation: Reflective surfaces (mirrors, screws, glass beads, LEDs, polished metal) share overlapping glint signatures and are not threats by themselves.',
+                ? 'Look closely at this spot in person—other shiny surfaces can sometimes look similar.'
+                : 'Everyday objects like mirrors, screws, lights, and glass often reflect your flashlight.',
             style: textTheme.bodySmall?.copyWith(
               color: SpySenseColors.textMuted,
             ),
