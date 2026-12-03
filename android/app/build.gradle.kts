@@ -41,3 +41,7 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    implementation("org.pytorch:pytorch_android:2.1.0")
+}

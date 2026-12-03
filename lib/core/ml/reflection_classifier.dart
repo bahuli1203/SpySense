@@ -1,195 +1,184 @@
-import 'dart:convert';
-import 'package:flutter/foundation.dart';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
 import 'package:flutter/services.dart';
+import 'package:image/image.dart' as img;
 import 'package:spy_sense/core/ml/reflection_model_types.dart';
 
-/// Pure-Dart RandomForest + SimpleImputer inference engine backed by the
-/// lossless export of `best_model.joblib` (`assets/ml/best_model.json`).
+/// Function signature for executing raw TorchScript forward inference on an
+/// NCHW float32 tensor of shape `[1, 3, imageSize, imageSize]`.
+typedef TorchInferenceRunner = Future<List<double>> Function(
+  Float32List nchwInput,
+);
+
+/// On-device `mobilenet_v3_small` image classifier backed by
+/// `assets/ml/best_model.torchscript.pt` and `assets/ml/model_config.json`.
 class ReflectionClassifier {
   ReflectionClassifier._({
-    required this.featureNames,
-    required this.classes,
-    required this.imputerMedians,
-    required List<_DecisionTreeNodeData> trees,
-  }) : _trees = trees;
+    required this.config,
+    required TorchInferenceRunner runner,
+  }) : _runner = runner;
 
-  static const String defaultAssetPath = 'assets/ml/best_model.json';
+  static const String defaultModelAssetPath =
+      'assets/ml/best_model.torchscript.pt';
+  static const String defaultConfigAssetPath = 'assets/ml/model_config.json';
+  static const MethodChannel _channel = MethodChannel('com.spysense.privacy/ml');
 
-  final List<String> featureNames;
-  final List<String> classes;
-  final List<double> imputerMedians;
-  final List<_DecisionTreeNodeData> _trees;
+  final CameraModelConfig config;
+  final TorchInferenceRunner _runner;
 
-  int get treeCount => _trees.length;
+  String get modelName => config.modelName;
+  List<String> get classes => config.classNames;
+  int get imageSize => config.imageSize;
+  double get confidenceThreshold => config.confidenceThreshold;
 
-  /// Loads and parses the bundled model asset off the UI isolate.
-  static Future<ReflectionClassifier> loadFromAsset([
-    String assetPath = defaultAssetPath,
-  ]) async {
-    final rawJson = await rootBundle.loadString(assetPath);
-    return compute(ReflectionClassifier.fromJsonString, rawJson);
-  }
+  /// Loads `model_config.json` and initializes the native PyTorch Mobile module.
+  static Future<ReflectionClassifier> loadFromAsset({
+    String modelAssetPath = defaultModelAssetPath,
+    String configAssetPath = defaultConfigAssetPath,
+  }) async {
+    final configJson = await rootBundle.loadString(configAssetPath);
+    final config = CameraModelConfig.fromJsonString(configJson);
 
-  /// Parses an exported `best_model.json` payload synchronously.
-  factory ReflectionClassifier.fromJsonString(String rawJson) {
-    final decoded = jsonDecode(rawJson);
-    if (decoded is! Map<String, dynamic>) {
-      throw const FormatException('Invalid model JSON root object.');
-    }
-
-    final featureNames = (decoded['feature_names'] as List<dynamic>)
-        .map((e) => e.toString())
-        .toList(growable: false);
-    if (featureNames.length != ReflectionFeatureVector.featureNames.length) {
-      throw FormatException(
-        'Unexpected feature count: ${featureNames.length}',
+    final loaded = await _channel.invokeMethod<bool>(
+      'loadModel',
+      {'assetPath': modelAssetPath},
+    );
+    if (loaded != true) {
+      throw PlatformException(
+        code: 'MODEL_LOAD_FAILED',
+        message: 'Native PyTorch module failed to load $modelAssetPath.',
       );
-    }
-    for (var i = 0; i < featureNames.length; i++) {
-      if (featureNames[i] != ReflectionFeatureVector.featureNames[i]) {
-        throw FormatException(
-          'Feature mismatch at index $i: ${featureNames[i]}',
-        );
-      }
-    }
-
-    final classes = (decoded['classes'] as List<dynamic>)
-        .map((e) => e.toString())
-        .toList(growable: false);
-    final imputerMedians = (decoded['imputer_medians'] as List<dynamic>)
-        .map((e) => (e as num).toDouble())
-        .toList(growable: false);
-
-    if (imputerMedians.length != featureNames.length) {
-      throw const FormatException('Imputer median length mismatch.');
-    }
-
-    final rawTrees = decoded['trees'] as List<dynamic>;
-    final trees = <_DecisionTreeNodeData>[];
-    for (final rawTree in rawTrees) {
-      final treeMap = rawTree as Map<String, dynamic>;
-      final left = (treeMap['l'] as List<dynamic>)
-          .map((e) => (e as num).toInt())
-          .toList(growable: false);
-      final right = (treeMap['r'] as List<dynamic>)
-          .map((e) => (e as num).toInt())
-          .toList(growable: false);
-      final feat = (treeMap['f'] as List<dynamic>)
-          .map((e) => (e as num).toInt())
-          .toList(growable: false);
-      final thresh = (treeMap['t'] as List<dynamic>)
-          .map((e) => (e as num).toDouble())
-          .toList(growable: false);
-
-      final rawLeaves = treeMap['v'] as Map<String, dynamic>;
-      final leaves = <int, List<double>>{};
-      for (final entry in rawLeaves.entries) {
-        leaves[int.parse(entry.key)] = (entry.value as List<dynamic>)
-            .map((e) => (e as num).toDouble())
-            .toList(growable: false);
-      }
-
-      trees.add(
-        _DecisionTreeNodeData(
-          left: left,
-          right: right,
-          feature: feat,
-          threshold: thresh,
-          leaves: leaves,
-        ),
-      );
-    }
-
-    if (trees.isEmpty) {
-      throw const FormatException('Exported model contains zero decision trees.');
     }
 
     return ReflectionClassifier._(
-      featureNames: featureNames,
-      classes: classes,
-      imputerMedians: imputerMedians,
-      trees: trees,
+      config: config,
+      runner: (Float32List input) async {
+        final raw = await _channel.invokeMethod<List<dynamic>>(
+          'predict',
+          {'input': input},
+        );
+        if (raw == null || raw.length != config.numClasses) {
+          throw PlatformException(
+            code: 'INVALID_OUTPUT',
+            message:
+                'Expected ${config.numClasses} logits, got ${raw?.length}.',
+          );
+        }
+        return raw.map((e) => (e as num).toDouble()).toList(growable: false);
+      },
     );
   }
 
-  /// Evaluates a single reflection candidate using exact SimpleImputer medians
-  /// (cast to IEEE-754 float32 to match scikit-learn's internal Tree DTYPE)
-  /// and 300-tree RandomForest leaf averaging.
-  ReflectionPrediction predict(ReflectionFeatureVector vector) {
-    final rawValues = vector.toList();
-    final imputed = Float32List(featureNames.length);
-    final imputedNames = <String>[];
+  /// Creates a classifier instance with a custom inference runner (for tests).
+  factory ReflectionClassifier.fromConfigAndRunner({
+    CameraModelConfig config = const CameraModelConfig.defaults(),
+    required TorchInferenceRunner runner,
+  }) {
+    return ReflectionClassifier._(config: config, runner: runner);
+  }
 
-    for (var i = 0; i < rawValues.length; i++) {
-      final val = rawValues[i];
-      if (val == null || val.isNaN || val.isInfinite) {
-        imputed[i] = imputerMedians[i];
-        imputedNames.add(featureNames[i]);
-      } else {
-        imputed[i] = val;
+  /// Center-crops [image] to a square, resizes to `224x224`, and normalizes
+  /// RGB channels into an NCHW `Float32List` using ImageNet mean/std.
+  Float32List preprocessImage(img.Image image) {
+    final targetSize = config.imageSize;
+    final minDim = math.min(image.width, image.height);
+    final offsetX = (image.width - minDim) ~/ 2;
+    final offsetY = (image.height - minDim) ~/ 2;
+
+    final cropped = (image.width == image.height)
+        ? image
+        : img.copyCrop(
+            image,
+            x: offsetX,
+            y: offsetY,
+            width: minDim,
+            height: minDim,
+          );
+
+    final resized = (cropped.width == targetSize && cropped.height == targetSize)
+        ? cropped
+        : img.copyResize(
+            cropped,
+            width: targetSize,
+            height: targetSize,
+            interpolation: img.Interpolation.linear,
+          );
+
+    final planeSize = targetSize * targetSize;
+    final tensor = Float32List(3 * planeSize);
+    final mean = config.imagenetMean;
+    final std = config.imagenetStd;
+
+    for (var y = 0; y < targetSize; y++) {
+      for (var x = 0; x < targetSize; x++) {
+        final pixel = resized.getPixel(x, y);
+        final idx = y * targetSize + x;
+        final r = pixel.r / 255.0;
+        final g = pixel.g / 255.0;
+        final b = pixel.b / 255.0;
+        tensor[idx] = (r - mean[0]) / std[0];
+        tensor[planeSize + idx] = (g - mean[1]) / std[1];
+        tensor[2 * planeSize + idx] = (b - mean[2]) / std[2];
       }
     }
 
-    final accum = List<double>.filled(classes.length, 0.0);
-    for (final tree in _trees) {
-      final leafProbs = tree.evaluate(imputed);
-      for (var c = 0; c < classes.length; c++) {
-        accum[c] += leafProbs[c];
-      }
+    return tensor;
+  }
+
+  /// Runs preprocessing + model inference on [image] and applies
+  /// `confidence_threshold` (0.7) gating.
+  Future<ReflectionPrediction> predictImage(img.Image image) async {
+    final inputTensor = preprocessImage(image);
+    final logits = await _runner(inputTensor);
+    return predictionFromLogits(logits);
+  }
+
+  /// Converts raw model logits into a [ReflectionPrediction] using softmax
+  /// and `config.confidenceThreshold`.
+  ReflectionPrediction predictionFromLogits(List<double> logits) {
+    if (logits.length != config.classNames.length) {
+      throw ArgumentError.value(
+        logits.length,
+        'logits',
+        'Expected ${config.classNames.length} logits.',
+      );
     }
 
-    final nTrees = _trees.length.toDouble();
+    final maxLogit = logits.reduce(math.max);
+    final exps = logits.map((v) => math.exp(v - maxLogit)).toList(growable: false);
+    final sumExp = exps.reduce((a, b) => a + b);
+    final probs = exps.map((e) => e / sumExp).toList(growable: false);
+
     final classScores = <String, double>{};
     var bestIdx = 0;
-    var bestScore = -1.0;
-
-    for (var c = 0; c < classes.length; c++) {
-      final meanProb = accum[c] / nTrees;
-      classScores[classes[c]] = meanProb;
-      if (meanProb > bestScore) {
-        bestScore = meanProb;
-        bestIdx = c;
+    var bestProb = -1.0;
+    for (var i = 0; i < config.classNames.length; i++) {
+      final clsName = config.classNames[i];
+      final prob = probs[i];
+      classScores[clsName] = prob;
+      if (prob > bestProb) {
+        bestProb = prob;
+        bestIdx = i;
       }
     }
+
+    final rawTopName = config.classNames[bestIdx];
+    final rawTopClass = ReflectionClass.fromRawLabel(rawTopName);
+    final isUncertain = bestProb < config.confidenceThreshold;
+    final finalRawName = isUncertain ? 'uncertain' : rawTopName;
+    final predictedClass =
+        isUncertain ? ReflectionClass.uncertain : rawTopClass;
 
     return ReflectionPrediction(
-      predictedClass: ReflectionClass.fromRawLabel(classes[bestIdx]),
+      predictedClass: predictedClass,
+      rawTopClass: rawTopClass,
       classScores: classScores,
-      imputedFeatures: imputedNames,
-      nEstimators: _trees.length,
+      confidence: bestProb,
+      confidenceThreshold: config.confidenceThreshold,
+      displayLabel: config.displayLabelFor(finalRawName),
+      jsonPredictionLabel: config.jsonLabelFor(finalRawName),
+      modelName: config.modelName,
     );
-  }
-}
-
-class _DecisionTreeNodeData {
-  const _DecisionTreeNodeData({
-    required this.left,
-    required this.right,
-    required this.feature,
-    required this.threshold,
-    required this.leaves,
-  });
-
-  final List<int> left;
-  final List<int> right;
-  final List<int> feature;
-  final List<double> threshold;
-  final Map<int, List<double>> leaves;
-
-  List<double> evaluate(Float32List x) {
-    var node = 0;
-    while (left[node] != -1 && right[node] != -1) {
-      final fIdx = feature[node];
-      if (x[fIdx] <= threshold[node]) {
-        node = left[node];
-      } else {
-        node = right[node];
-      }
-    }
-    final leaf = leaves[node];
-    if (leaf == null) {
-      throw StateError('Missing leaf probability vector at node $node.');
-    }
-    return leaf;
   }
 }

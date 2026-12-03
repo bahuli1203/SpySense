@@ -330,7 +330,7 @@ class OpticalFeatureExtractor {
 
   /// Fast live-stream analyzer that works directly on a grayscale/Y-plane buffer
   /// (e.g. from `CameraImage`) without JPEG encoding/decoding overhead.
-  OpticalCandidateResult? analyzeLiveLumaFrame({
+  Future<OpticalCandidateResult?> analyzeLiveLumaFrame({
     required Uint8List yPlaneBytes,
     required int width,
     required int height,
@@ -340,7 +340,7 @@ class OpticalFeatureExtractor {
     required bool torchUsed,
     required String cameraOrientation,
     double? motionMagnitude,
-  }) {
+  }) async {
     if (width < 32 || height < 32 || yPlaneBytes.isEmpty) {
       return null;
     }
@@ -390,7 +390,17 @@ class OpticalFeatureExtractor {
       angleConsistency: null,
       motionMagnitude: motionMagnitude,
     );
-    final prediction = classifier?.predict(features);
+    ReflectionPrediction? prediction;
+    if (classifier != null) {
+      final rgbImage = img.Image(width: targetW, height: targetH);
+      for (var y = 0; y < targetH; y++) {
+        for (var x = 0; x < targetW; x++) {
+          final v = rawLuma[y * targetW + x].round().clamp(0, 255);
+          rgbImage.setPixelRgb(x, y, v, v, v);
+        }
+      }
+      prediction = await classifier.predictImage(rgbImage);
+    }
     final cropPng = _cropFromLumaPng(
       rawLuma,
       targetW,
@@ -541,7 +551,9 @@ class OpticalFeatureExtractor {
         motionMagnitude: motionMagnitude,
       );
 
-      final prediction = classifier?.predict(features);
+      final prediction = classifier == null
+          ? null
+          : await classifier.predictImage(primaryFrame);
       final cropPng = _cropCandidatePng(
         primaryFrame,
         primaryResized.width,

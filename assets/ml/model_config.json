@@ -1,0 +1,112 @@
+{
+  "model_config": {
+    "task": "unified_13_class",
+    "architecture": "efficientnet_b0",
+    "num_classes": 13,
+    "class_names": [
+      "smoke_detector_camera",
+      "wall_clock_camera",
+      "usb_charger_camera",
+      "light_bulb_camera",
+      "mini_pinhole_camera",
+      "air_freshener_camera",
+      "mirror_frame_camera",
+      "pen_camera",
+      "decorative_figurine_camera",
+      "other_concealed_device",
+      "normal_objects",
+      "laptop_hidden_camera",
+      "laptop_normal_webcam"
+    ],
+    "class_to_idx": {
+      "smoke_detector_camera": 0,
+      "wall_clock_camera": 1,
+      "usb_charger_camera": 2,
+      "light_bulb_camera": 3,
+      "mini_pinhole_camera": 4,
+      "air_freshener_camera": 5,
+      "mirror_frame_camera": 6,
+      "pen_camera": 7,
+      "decorative_figurine_camera": 8,
+      "other_concealed_device": 9,
+      "normal_objects": 10,
+      "laptop_hidden_camera": 11,
+      "laptop_normal_webcam": 12
+    },
+    "idx_to_class": {
+      "0": "smoke_detector_camera",
+      "1": "wall_clock_camera",
+      "2": "usb_charger_camera",
+      "3": "light_bulb_camera",
+      "4": "mini_pinhole_camera",
+      "5": "air_freshener_camera",
+      "6": "mirror_frame_camera",
+      "7": "pen_camera",
+      "8": "decorative_figurine_camera",
+      "9": "other_concealed_device",
+      "10": "normal_objects",
+      "11": "laptop_hidden_camera",
+      "12": "laptop_normal_webcam"
+    },
+    "image_size": 224,
+    "imagenet_mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "imagenet_std": [
+      0.229,
+      0.224,
+      0.225
+    ],
+    "confidence_threshold": 0.45,
+    "epochs_configured": 18,
+    "batch_size": 16,
+    "learning_rate": 0.0003,
+    "project": "SpySense Universal Camera ML",
+    "model_name": "efficientnet_b0",
+    "normal_classes": [
+      "normal_objects",
+      "laptop_normal_webcam"
+    ],
+    "display_labels": {
+      "smoke_detector_camera": "Smoke Detector Camera",
+      "wall_clock_camera": "Wall Clock Camera",
+      "usb_charger_camera": "USB Charger Camera",
+      "light_bulb_camera": "Light Bulb Camera",
+      "mini_pinhole_camera": "Mini Pinhole Camera",
+      "air_freshener_camera": "Air Freshener Camera",
+      "mirror_frame_camera": "Mirror Frame Camera",
+      "pen_camera": "Pen Camera",
+      "decorative_figurine_camera": "Decorative Figurine Camera",
+      "other_concealed_device": "Other Concealed Device",
+      "normal_objects": "Normal Object",
+      "laptop_hidden_camera": "PINHOLE-LIKE OPENING (LAPTOP BEZEL)",
+      "laptop_normal_webcam": "NORMAL WEBCAM (LAPTOP BEZEL)",
+      "uncertain": "UNCERTAIN"
+    },
+    "json_prediction_labels": {
+      "smoke_detector_camera": "SMOKE_DETECTOR_CAMERA",
+      "wall_clock_camera": "WALL_CLOCK_CAMERA",
+      "usb_charger_camera": "USB_CHARGER_CAMERA",
+      "light_bulb_camera": "LIGHT_BULB_CAMERA",
+      "mini_pinhole_camera": "MINI_PINHOLE_CAMERA",
+      "air_freshener_camera": "AIR_FRESHENER_CAMERA",
+      "mirror_frame_camera": "MIRROR_FRAME_CAMERA",
+      "pen_camera": "PEN_CAMERA",
+      "decorative_figurine_camera": "DECORATIVE_FIGURINE_CAMERA",
+      "other_concealed_device": "OTHER_CONCEALED_DEVICE",
+      "normal_objects": "NORMAL_OBJECTS",
+      "laptop_hidden_camera": "LAPTOP_HIDDEN_CAMERA",
+      "laptop_normal_webcam": "LAPTOP_NORMAL_WEBCAM",
+      "uncertain": "UNCERTAIN"
+    }
+  },
+  "metrics": {
+    "best_epoch": 15,
+    "best_val_loss": 0.160077,
+    "best_val_acc": 0.992754,
+    "train_loss_at_best": 0.005941,
+    "train_acc_at_best": 1.0
+  }
+}

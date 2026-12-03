@@ -1,9 +1,9 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:spy_sense/core/ml/reflection_classifier.dart';
+import 'package:spy_sense/core/ml/reflection_model_types.dart';
 import 'package:spy_sense/features/optical/data/optical_feature_extractor.dart';
 
 Uint8List _makeFrameWithGlint({
@@ -36,8 +36,13 @@ void main() {
   late ReflectionClassifier classifier;
 
   setUpAll(() {
-    classifier = ReflectionClassifier.fromJsonString(
-      File('assets/ml/best_model.json').readAsStringSync(),
+    classifier = ReflectionClassifier.fromConfigAndRunner(
+      config: const CameraModelConfig.defaults(),
+      runner: (input) async {
+        final logits = List<double>.filled(13, 0.0);
+        logits[4] = 4.0; // mini_pinhole_camera
+        return logits;
+      },
     );
   });
 
@@ -82,14 +87,15 @@ void main() {
     expect(first.features.angleConsistency, isNotNull);
     expect(first.features.motionMagnitude, closeTo(0.12, 1e-6));
     expect(first.prediction, isNotNull);
-    expect(first.prediction!.nEstimators, 300);
+    expect(first.prediction!.modelName, 'efficientnet_b0');
+    expect(first.prediction!.predictedClass, ReflectionClass.miniPinholeCamera);
 
     final decodedCrop = img.decodePng(first.cropPngBytes);
     expect(decodedCrop, isNotNull);
     expect(decodedCrop!.width, greaterThan(10));
   });
 
-  test('checkQuality flags broad screen/torch glare and analyzeLiveLumaFrame normalizes Y-plane', () {
+  test('checkQuality flags broad screen/torch glare and analyzeLiveLumaFrame normalizes Y-plane', () async {
     const extractor = OpticalFeatureExtractor();
 
     // Simulate a bright broad screen glare patch (100x80 at luma 238)
@@ -114,7 +120,7 @@ void main() {
         yPlane[y * 320 + x] = 240;
       }
     }
-    final liveHit = extractor.analyzeLiveLumaFrame(
+    final liveHit = await extractor.analyzeLiveLumaFrame(
       yPlaneBytes: yPlane,
       width: 320,
       height: 240,
@@ -126,6 +132,6 @@ void main() {
     );
     expect(liveHit, isNotNull);
     expect(liveHit!.prediction, isNotNull);
-    expect(liveHit.prediction!.classScores.length, 5);
+    expect(liveHit.prediction!.classScores.length, 13);
   });
 }

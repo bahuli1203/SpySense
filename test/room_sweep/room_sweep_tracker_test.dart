@@ -1,15 +1,20 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:spy_sense/core/ml/reflection_classifier.dart';
+import 'package:spy_sense/core/ml/reflection_model_types.dart';
 import 'package:spy_sense/features/optical/data/optical_feature_extractor.dart';
 import 'package:spy_sense/features/room_sweep/data/room_sweep_service.dart';
 
 void main() {
-  test('RoomSweepTracker scores places and ranks highest probability first', () {
-    final classifier = ReflectionClassifier.fromJsonString(
-      File('assets/ml/best_model.json').readAsStringSync(),
+  test('RoomSweepTracker scores places and ranks highest probability first', () async {
+    final classifier = ReflectionClassifier.fromConfigAndRunner(
+      config: const CameraModelConfig.defaults(),
+      runner: (_) async {
+        final logits = List<double>.filled(13, 0.0);
+        logits[4] = 4.0; // mini_pinhole_camera
+        return logits;
+      },
     );
     const extractor = OpticalFeatureExtractor();
     final tracker = RoomSweepTracker();
@@ -24,7 +29,7 @@ void main() {
         yPlane[y * 320 + x] = 245;
       }
     }
-    final hit = extractor.analyzeLiveLumaFrame(
+    final hit = await extractor.analyzeLiveLumaFrame(
       yPlaneBytes: yPlane,
       width: 320,
       height: 240,
@@ -39,7 +44,7 @@ void main() {
     tracker.recordDetectionInCurrentSector(hit!);
     final ranked = tracker.rankedPlaces;
     expect(ranked.first.framesAnalyzed, 1);
-    expect(ranked.first.classProbabilities.length, 5);
+    expect(ranked.first.classProbabilities.length, 13);
     expect(
       tracker.overallCameraProbability,
       closeTo(ranked.first.cameraProbability, 1e-9),
