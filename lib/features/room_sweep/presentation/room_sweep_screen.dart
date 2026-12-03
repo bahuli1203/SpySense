@@ -193,7 +193,7 @@ class _RoomSweepScreenState extends ConsumerState<RoomSweepScreen> {
       final classifier = ref.read(reflectionClassifierProvider).value;
       final currentPlace = _tracker.sectors[_tracker.currentSectorIndex];
 
-      final result = _extractor.analyzeLiveLumaFrame(
+      final result = await _extractor.analyzeLiveLumaFrame(
         yPlaneBytes: yPlane.bytes,
         width: image.width,
         height: image.height,
@@ -307,12 +307,9 @@ class _RoomSweepScreenState extends ConsumerState<RoomSweepScreen> {
   }
 
   void _recordBestCandidateForSector(int sectorIdx, OpticalCandidateResult hit) {
-    final newCamProb =
-        hit.prediction?.classScores[ReflectionClass.cameraLens.rawLabel] ?? 0.0;
+    final newCamProb = hit.prediction?.hiddenCameraProbability ?? 0.0;
     final existing = _bestResultBySector[sectorIdx];
-    final oldCamProb =
-        existing?.prediction?.classScores[ReflectionClass.cameraLens.rawLabel] ??
-            -1.0;
+    final oldCamProb = existing?.prediction?.hiddenCameraProbability ?? -1.0;
     if (newCamProb >= oldCamProb) {
       _bestResultBySector[sectorIdx] = hit;
     }
@@ -326,8 +323,8 @@ class _RoomSweepScreenState extends ConsumerState<RoomSweepScreen> {
       if (sessionId != null && _bestResultBySector.isNotEmpty) {
         final sorted = _bestResultBySector.values.toList()
           ..sort((a, b) {
-            final pa = a.prediction?.classScores[ReflectionClass.cameraLens.rawLabel] ?? 0.0;
-            final pb = b.prediction?.classScores[ReflectionClass.cameraLens.rawLabel] ?? 0.0;
+            final pa = a.prediction?.hiddenCameraProbability ?? 0.0;
+            final pb = b.prediction?.hiddenCameraProbability ?? 0.0;
             return pb.compareTo(pa);
           });
         final topTwo = sorted.take(2).toList();
@@ -371,9 +368,7 @@ class _RoomSweepScreenState extends ConsumerState<RoomSweepScreen> {
               classScoresJson: jsonEncode(
                 item.prediction?.classScores ?? const <String, double>{},
               ),
-              imputedFeaturesJson: jsonEncode(
-                item.prediction?.imputedFeatures ?? const <String>[],
-              ),
+              imputedFeaturesJson: jsonEncode(const <String>[]),
               cropImagePath: cropPath,
               cameraOrientation: item.cameraOrientation,
             ),
@@ -528,7 +523,7 @@ class _RoomSweepScreenState extends ConsumerState<RoomSweepScreen> {
     }
 
     final liveProb =
-        _latestLiveHit?.prediction?.classScores[ReflectionClass.cameraLens.rawLabel] ??
+        _latestLiveHit?.prediction?.hiddenCameraProbability ??
             0.0;
 
     return ClipRRect(
@@ -795,20 +790,10 @@ class _PlaceProbabilityCard extends StatelessWidget {
   }
 
   String _friendlyClassName(String raw) {
-    switch (raw) {
-      case 'camera_lens':
-        return 'Hidden Camera';
-      case 'glass_bead':
-        return 'Glass / Decor';
-      case 'led':
-        return 'Indicator Light';
-      case 'metal':
-        return 'Metal / Screw';
-      case 'mirror':
-        return 'Mirror / Screen';
-      default:
-        return raw;
-    }
+    final cls = ReflectionClass.fromRawLabel(raw);
+    return cls == ReflectionClass.uncertain && raw != 'uncertain' && raw != 'UNCERTAIN'
+        ? raw
+        : cls.shortLabel;
   }
 
   @override

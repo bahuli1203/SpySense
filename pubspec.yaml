@@ -60,7 +60,8 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/ml/best_model.json
+    - assets/ml/best_model.torchscript.pt
+    - assets/ml/model_config.json
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

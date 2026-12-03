@@ -101,7 +101,7 @@ class CapabilityScreen extends ConsumerWidget {
                       data: (model) => StatusPill(
                         label: model == null
                             ? 'Optical ML Model Unavailable'
-                            : 'ML Model Ready (${model.treeCount} trees)',
+                            : 'ML Model Ready (${model.modelName})',
                         color: model == null
                             ? SpySenseColors.statusAttention
                             : SpySenseColors.statusSuccess,

@@ -8,6 +8,7 @@ import 'package:printing/printing.dart';
 import 'package:spy_sense/app/theme/spy_sense_theme.dart';
 import 'package:spy_sense/core/constants/app_constants.dart';
 import 'package:spy_sense/core/database/spy_sense_database.dart';
+import 'package:spy_sense/core/ml/reflection_model_types.dart';
 import 'package:spy_sense/core/providers/app_providers.dart';
 import 'package:spy_sense/features/bluetooth/presentation/ble_screen.dart';
 import 'package:spy_sense/features/fusion/data/evidence_fusion_engine.dart';
@@ -121,9 +122,16 @@ class _InspectionSessionScreenState
       double camScore = 0.0;
       try {
         final decoded = jsonDecode(o.classScoresJson) as Map<String, dynamic>;
-        camScore = (decoded['camera_lens'] as num?)?.toDouble() ?? 0.0;
+        for (final entry in decoded.entries) {
+          if (ReflectionClass.fromRawLabel(entry.key).isCameraLike) {
+            camScore += (entry.value as num?)?.toDouble() ?? 0.0;
+          }
+        }
+        camScore = camScore.clamp(0.0, 1.0);
       } catch (_) {}
-      if (o.predictedClass == 'camera_lens' && o.topScore != null) {
+      if (o.predictedClass != null &&
+          ReflectionClass.fromRawLabel(o.predictedClass!).isCameraLike &&
+          o.topScore != null) {
         camScore = math.max(camScore, o.topScore!);
       }
       if (camScore > peakOptical) peakOptical = camScore;

@@ -180,10 +180,10 @@ class EvidenceEvaluator {
           .map((o) => o.uncalibratedModelScore ?? 0.0)
           .fold<double>(0.0, (a, b) => a > b ? a : b);
 
-      if (cls == ReflectionClass.cameraLens) {
-        return maxScore >= 0.55 ? AttentionLevel.high : AttentionLevel.medium;
+      if (cls != null && cls.isCameraLike) {
+        return maxScore >= 0.65 ? AttentionLevel.high : AttentionLevel.medium;
       }
-      if (cls == ReflectionClass.led) {
+      if (cls == ReflectionClass.uncertain) {
         return AttentionLevel.medium;
       }
       return AttentionLevel.low;
@@ -311,8 +311,8 @@ class DetectionCandidateManager {
     final rep = group.observations.first;
     if (group.primarySource == 'optical') {
       final cls = rep.predictedOpticalClass;
-      if (cls == ReflectionClass.cameraLens) {
-        return 'Optical classifier predicted Camera Lens (requires further manual visual inspection).';
+      if (cls != null && cls.isCameraLike) {
+        return 'Optical classifier predicted ${cls.shortLabel} (requires further manual visual inspection).';
       }
       if (cls != null) {
         return 'Optical classifier predicted ${cls.guidanceLabel}.';

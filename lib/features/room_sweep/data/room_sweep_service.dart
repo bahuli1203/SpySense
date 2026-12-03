@@ -171,7 +171,7 @@ class RoomSweepTracker {
     final idx = currentSectorIndex;
     final s = sectors[idx];
     final scores = result.prediction?.classScores ?? const <String, double>{};
-    var camProb = scores[ReflectionClass.cameraLens.rawLabel] ?? 0.0;
+    var camProb = result.prediction?.hiddenCameraProbability ?? 0.0;
 
     // If broad screen/glass glare was active in this frame, slightly dampen
     // unconfirmed single-frame spikes so screen glare doesn't dominate.

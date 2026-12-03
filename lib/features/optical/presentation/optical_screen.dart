@@ -318,8 +318,7 @@ class _OpticalScreenState extends ConsumerState<OpticalScreen> {
           topScore: item.prediction?.topScore,
           classScoresJson:
               jsonEncode(item.prediction?.classScores ?? const <String, double>{}),
-          imputedFeaturesJson:
-              jsonEncode(item.prediction?.imputedFeatures ?? const <String>[]),
+          imputedFeaturesJson: jsonEncode(const <String>[]),
           cropImagePath: cropPath,
           cameraOrientation: item.cameraOrientation,
         ),
@@ -598,35 +597,18 @@ class _CandidateResultCard extends StatelessWidget {
   final OpticalCandidateResult candidate;
 
   Color _classColor(ReflectionClass? cls) {
-    switch (cls) {
-      case ReflectionClass.cameraLens:
-        return SpySenseColors.statusAttention;
-      case ReflectionClass.mirror:
-      case ReflectionClass.glassBead:
-      case ReflectionClass.metal:
-        return SpySenseColors.cyanHighlight;
-      case ReflectionClass.led:
-        return SpySenseColors.statusWarning;
-      case null:
-        return SpySenseColors.textMuted;
-    }
+    if (cls == null) return SpySenseColors.textMuted;
+    if (cls == ReflectionClass.uncertain) return SpySenseColors.statusWarning;
+    return cls.isCameraLike
+        ? SpySenseColors.statusAttention
+        : SpySenseColors.statusSuccess;
   }
 
   String _friendlyClassName(String raw) {
-    switch (raw) {
-      case 'camera_lens':
-        return 'Hidden Camera';
-      case 'glass_bead':
-        return 'Glass / Decor';
-      case 'led':
-        return 'Indicator Light';
-      case 'metal':
-        return 'Metal / Screw';
-      case 'mirror':
-        return 'Mirror / Screen';
-      default:
-        return raw;
-    }
+    final cls = ReflectionClass.fromRawLabel(raw);
+    return cls == ReflectionClass.uncertain && raw != 'uncertain' && raw != 'UNCERTAIN'
+        ? raw
+        : cls.shortLabel;
   }
 
   @override
@@ -705,7 +687,9 @@ class _CandidateResultCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 6),
-            for (final entry in pred.classScores.entries)
+            for (final entry in (pred.classScores.entries.toList()
+                  ..sort((a, b) => b.value.compareTo(a.value)))
+                .take(5))
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
                 child: Row(
@@ -727,9 +711,9 @@ class _CandidateResultCard extends StatelessWidget {
                           minHeight: 6,
                           backgroundColor: SpySenseColors.navySurface,
                           valueColor: AlwaysStoppedAnimation<Color>(
-                            entry.key == 'camera_lens'
+                            ReflectionClass.fromRawLabel(entry.key).isCameraLike
                                 ? SpySenseColors.statusAttention
-                                : SpySenseColors.cyanHighlight,
+                                : SpySenseColors.statusSuccess,
                           ),
                         ),
                       ),
@@ -752,9 +736,11 @@ class _CandidateResultCard extends StatelessWidget {
           ],
           const SizedBox(height: 6),
           Text(
-            pred?.predictedClass == ReflectionClass.cameraLens
-                ? 'Look closely at this spot in person—other shiny surfaces can sometimes look similar.'
-                : 'Everyday objects like mirrors, screws, lights, and glass often reflect your flashlight.',
+            pred?.isCameraLike == true
+                ? 'Look closely at this spot in person—other shiny openings or everyday objects can sometimes look similar.'
+                : pred?.isUncertain == true
+                    ? 'Model confidence is below ${(pred!.confidenceThreshold * 100).round()}% — try moving closer or adjusting the angle.'
+                    : 'Normal object or webcam characteristics observed; verify visually if unsure.',
             style: textTheme.bodySmall?.copyWith(
               color: SpySenseColors.textMuted,
             ),

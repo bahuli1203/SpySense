@@ -9,6 +9,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:spy_sense/core/constants/app_constants.dart';
 import 'package:spy_sense/core/database/spy_sense_database.dart';
+import 'package:spy_sense/core/ml/reflection_model_types.dart';
 
 /// Generates, saves, lists, and deletes simple, layman-friendly SpySense PDF
 /// room check reports (optionally including 1-2 reflection photos).
@@ -257,9 +258,16 @@ class PdfReportService {
       double cam = 0.0;
       try {
         final decoded = jsonDecode(o.classScoresJson) as Map<String, dynamic>;
-        cam = (decoded['camera_lens'] as num?)?.toDouble() ?? 0.0;
+        for (final entry in decoded.entries) {
+          if (ReflectionClass.fromRawLabel(entry.key).isCameraLike) {
+            cam += (entry.value as num?)?.toDouble() ?? 0.0;
+          }
+        }
+        cam = cam.clamp(0.0, 1.0);
       } catch (_) {}
-      if (o.predictedClass == 'camera_lens' && o.topScore != null) {
+      if (o.predictedClass != null &&
+          ReflectionClass.fromRawLabel(o.predictedClass!).isCameraLike &&
+          o.topScore != null) {
         cam = math.max(cam, o.topScore!);
       }
       if (cam > peak) peak = cam;
@@ -292,20 +300,11 @@ class PdfReportService {
   }
 
   String _friendlyClass(String? raw) {
-    switch (raw) {
-      case 'camera_lens':
-        return 'Possible Camera';
-      case 'glass_bead':
-        return 'Glass / Decor';
-      case 'led':
-        return 'Indicator Light';
-      case 'metal':
-        return 'Metal / Screw';
-      case 'mirror':
-        return 'Mirror / Screen';
-      default:
-        return 'Reflection';
-    }
+    if (raw == null || raw.isEmpty) return 'Reflection';
+    final cls = ReflectionClass.fromRawLabel(raw);
+    return cls == ReflectionClass.uncertain && raw != 'uncertain' && raw != 'UNCERTAIN'
+        ? raw
+        : cls.shortLabel;
   }
 
   Future<File> saveReportToLocalStorage({

@@ -27,18 +27,27 @@ class _ResearchScreenState extends ConsumerState<ResearchScreen> {
   final _distanceCtrl = TextEditingController(text: '1.0');
   final _angleCtrl = TextEditingController(text: '0');
 
-  String _objectLabel = 'camera_lens';
-  String _groundTruth = 'camera_lens';
+  String _objectLabel = 'mini_pinhole_camera';
+  String _groundTruth = 'mini_pinhole_camera';
   String _lighting = 'Indoor Ambient';
   bool _saving = false;
   String? _lastExportPath;
 
   static const List<String> _labels = [
-    'camera_lens',
-    'mirror',
-    'glass_bead',
-    'metal',
-    'led',
+    'smoke_detector_camera',
+    'wall_clock_camera',
+    'usb_charger_camera',
+    'light_bulb_camera',
+    'mini_pinhole_camera',
+    'air_freshener_camera',
+    'mirror_frame_camera',
+    'pen_camera',
+    'decorative_figurine_camera',
+    'other_concealed_device',
+    'normal_objects',
+    'laptop_hidden_camera',
+    'laptop_normal_webcam',
+    'uncertain',
     'other',
   ];
 

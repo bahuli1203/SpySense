@@ -1,102 +1,98 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:spy_sense/core/ml/reflection_classifier.dart';
 import 'package:spy_sense/core/ml/reflection_model_types.dart';
 
 void main() {
-  late ReflectionClassifier classifier;
-  late Map<String, dynamic> golden;
+  late CameraModelConfig config;
 
   setUpAll(() {
-    final modelJson = File('assets/ml/best_model.json').readAsStringSync();
-    classifier = ReflectionClassifier.fromJsonString(modelJson);
-    golden = jsonDecode(
-      File('test/fixtures/best_model_golden.json').readAsStringSync(),
-    ) as Map<String, dynamic>;
+    final configJson = File('assets/ml/model_config.json').readAsStringSync();
+    config = CameraModelConfig.fromJsonString(configJson);
   });
 
-  test('loads exact schema, classes, and 300 trees from best_model export', () {
-    expect(classifier.treeCount, 300);
-    expect(
-      classifier.featureNames,
-      equals(ReflectionFeatureVector.featureNames),
-    );
-    expect(
-      classifier.classes,
-      equals(['camera_lens', 'glass_bead', 'led', 'metal', 'mirror']),
-    );
+  test('loads exact model_config.json schema for unified efficientnet_b0', () {
+    expect(config.modelName, 'efficientnet_b0');
+    expect(config.numClasses, 13);
+    expect(config.classNames.length, 13);
+    expect(config.classNames, contains('mini_pinhole_camera'));
+    expect(config.classNames, contains('laptop_hidden_camera'));
+    expect(config.classNames, contains('normal_objects'));
+    expect(config.classNames, contains('laptop_normal_webcam'));
+    expect(config.imageSize, 224);
+    expect(config.confidenceThreshold, closeTo(0.45, 1e-9));
+    expect(config.imagenetMean, equals([0.485, 0.456, 0.406]));
+    expect(config.imagenetStd, equals([0.229, 0.224, 0.225]));
+    expect(config.displayLabelFor('mini_pinhole_camera'), 'Mini Pinhole Camera');
+    expect(config.displayLabelFor('normal_objects'), 'Normal Object');
+    expect(config.displayLabelFor('uncertain'), 'UNCERTAIN');
   });
 
-  test('matches best_model.joblib predictions across all 40 golden cases', () {
-    final cases = golden['cases'] as List<dynamic>;
-    expect(cases.length, 40);
+  test('preprocessImage center-crops, resizes to 224x224, and applies ImageNet norm', () {
+    final classifier = ReflectionClassifier.fromConfigAndRunner(
+      config: config,
+      runner: (input) async => List<double>.filled(13, 0.0),
+    );
 
-    for (final rawCase in cases) {
-      final item = rawCase as Map<String, dynamic>;
-      final name = item['name'] as String;
-      final features = (item['features'] as List<dynamic>)
-          .map((e) => e == null ? null : (e as num).toDouble())
-          .toList(growable: false);
-      final expectedClass = item['expected_class'] as String;
-      final expectedProbs = (item['expected_probabilities'] as List<dynamic>)
-          .map((e) => (e as num).toDouble())
-          .toList(growable: false);
+    final image = img.Image(width: 320, height: 240);
+    img.fill(image, color: img.ColorRgb8(255, 128, 0));
 
-      final result = classifier.predict(
-        ReflectionFeatureVector.fromList(features),
-      );
+    final tensor = classifier.preprocessImage(image);
+    expect(tensor.length, 3 * 224 * 224);
 
-      expect(
-        result.predictedClass.rawLabel,
-        expectedClass,
-        reason: 'Class mismatch on golden case $name',
-      );
-
-      for (var i = 0; i < classifier.classes.length; i++) {
-        final cls = classifier.classes[i];
-        expect(
-          result.classScores[cls]!,
-          closeTo(expectedProbs[i], 1e-12),
-          reason: 'Probability mismatch for $cls on $name',
-        );
-      }
-    }
+    expect(tensor[0], closeTo((1.0 - 0.485) / 0.229, 1e-5));
+    expect(
+      tensor[224 * 224],
+      closeTo(((128.0 / 255.0) - 0.456) / 0.224, 1e-5),
+    );
+    expect(tensor[2 * 224 * 224], closeTo((0.0 - 0.406) / 0.225, 1e-5));
   });
 
-  test('rejects invalid vector length and safely imputes NaN/Inf/null', () {
-    expect(
-      () => ReflectionFeatureVector.fromList([1.0, 2.0]),
-      throwsArgumentError,
-    );
+  test('applies softmax and confidence_threshold (0.45) for camera, normal, and uncertain', () async {
+    final img224 = img.Image(width: 224, height: 224);
 
-    final nonFiniteResult = classifier.predict(
-      const ReflectionFeatureVector(
-        brightnessDiff: double.nan,
-        glintArea: double.infinity,
-        glintCircularity: double.negativeInfinity,
-        glintAspectRatio: null,
-        glintIntensity: 220.0,
-        persistence: 0.7,
-        angleConsistency: 0.6,
-        motionMagnitude: 0.2,
-      ),
+    // High-confidence mini_pinhole_camera (index 4)
+    final cameraClassifier = ReflectionClassifier.fromConfigAndRunner(
+      config: config,
+      runner: (_) async {
+        final logits = List<double>.filled(13, 0.0);
+        logits[4] = 4.0;
+        return logits;
+      },
     );
+    final camPred = await cameraClassifier.predictImage(img224);
+    expect(camPred.predictedClass, ReflectionClass.miniPinholeCamera);
+    expect(camPred.isCameraLike, isTrue);
+    expect(camPred.isUncertain, isFalse);
+    expect(camPred.displayLabel, 'Mini Pinhole Camera');
+    expect(camPred.hiddenCameraProbability, greaterThan(0.8));
 
-    expect(
-      nonFiniteResult.imputedFeatures,
-      equals([
-        'brightness_diff',
-        'glint_area',
-        'glint_circularity',
-        'glint_aspect_ratio',
-      ]),
+    // High-confidence normal_objects (index 10)
+    final normalClassifier = ReflectionClassifier.fromConfigAndRunner(
+      config: config,
+      runner: (_) async {
+        final logits = List<double>.filled(13, 0.0);
+        logits[10] = 4.0;
+        return logits;
+      },
     );
-    final scoreSum = nonFiniteResult.classScores.values.fold<double>(
-      0.0,
-      (a, b) => a + b,
+    final normPred = await normalClassifier.predictImage(img224);
+    expect(normPred.predictedClass, ReflectionClass.normalObjects);
+    expect(normPred.isCameraLike, isFalse);
+    expect(normPred.isUncertain, isFalse);
+    expect(normPred.displayLabel, 'Normal Object');
+
+    // Uniform logits -> max prob 1/13 (~0.077) < 0.45 -> UNCERTAIN
+    final uncertainClassifier = ReflectionClassifier.fromConfigAndRunner(
+      config: config,
+      runner: (_) async => List<double>.filled(13, 0.0),
     );
-    expect(scoreSum, closeTo(1.0, 1e-9));
+    final uncertainPred = await uncertainClassifier.predictImage(img224);
+    expect(uncertainPred.predictedClass, ReflectionClass.uncertain);
+    expect(uncertainPred.displayLabel, 'UNCERTAIN');
+    expect(uncertainPred.jsonPredictionLabel, 'UNCERTAIN');
+    expect(uncertainPred.isUncertain, isTrue);
   });
 }
